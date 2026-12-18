@@ -4,10 +4,19 @@ const $ = (s, r = document) => r.querySelector(s);
 const jget = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const S = {
   token: localStorage.getItem('jp_token') || '', me: null, lobby: null, tour: null, tables: {}, tid: null,
-  set: Object.assign({ four: true, bb: false, snd: true, vib: true }, jget('jp_set', {})),
-  pre: null, raise: null, foldArm: 0, tourTab: 'info', tourFilter: 'all', cashN: 8,
+  set: Object.assign({ four: true, bb: false, snd: true, vib: true, rit: false, pop: true }, jget('jp_set', {})),
+  raise: null, foldArm: 0, tourTab: 'info', tourFilter: localStorage.getItem('jp_tf') || 'all', cashK: 'nlh-8',
+  favs: jget('jp_fav', []), wins: {}, noted: {}, rp: 0,
   hist: null, stats: null, rank: null, hand: null, authMode: 'login', skew: 0, replaced: false, actKey: '',
 };
+// 같은 브라우저에서 연 창들은 같은 기기로 본다(테이블을 새 창으로 띄워도 서로 끊지 않게)
+const DEV = localStorage.getItem('jp_dev') || (() => { const v = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('jp_dev', v); return v; })();
+const POP = new URLSearchParams(location.search).has('w');          // 테이블 새 창으로 열린 화면
+const RID = Math.random().toString(36).slice(2);                    // 이 창이 보낸 요청의 답만 골라 받으려고
+const isPC = () => window.matchMedia('(hover:hover) and (pointer:fine)').matches && window.innerWidth >= 700;
+const GN = { nlh: 'NLH', plo: '오마하', aof: '올인폴드' };
+const TAGC = ['', '#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ec4899', '#e5e7eb'];
+const TAGN = ['없음', '공격적', '블러퍼', '주의', '초보', '타이트', '콜링', '고수', '루즈', '기타'];
 const AVC = [['#e11d48', '#7f1d1d'], ['#7c3aed', '#312e81'], ['#0891b2', '#164e63'], ['#ca8a04', '#713f12'], ['#16a34a', '#14532d'],
   ['#db2777', '#831843'], ['#475569', '#0f172a'], ['#ea580c', '#7c2d12'], ['#2563eb', '#1e3a8a'], ['#0d9488', '#134e4a'],
   ['#9333ea', '#581c87'], ['#65a30d', '#365314']];
@@ -64,8 +73,8 @@ function connect() {
   clearTimeout(wsTimer);
   if (!S.token || S.replaced) return;
   if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
-  ws = new WebSocket((SERVER || location.origin).replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(S.token));
-  ws.onopen = () => { wsRetry = 0; $('#net').hidden = true; if (S.tid) send({ t: 'open', table: S.tid }); const r = cur(); if (r.name === 'tour') send({ t: 'tour_info', id: r.arg }); };
+  ws = new WebSocket((SERVER || location.origin).replace(/^http/, 'ws') + '/ws?token=' + encodeURIComponent(S.token) + '&dev=' + DEV);
+  ws.onopen = () => { wsRetry = 0; $('#net').hidden = true; send({ t: 'opt', rit: !!S.set.rit }); if (S.tid) send({ t: 'open', table: S.tid }); const r = cur(); if (r.name === 'tour') send({ t: 'tour_info', id: r.arg }); };
   ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } try { onMsg(m); } catch (x) { console.error(x); } };
   ws.onclose = () => { if (!S.token || S.replaced) return; $('#net').hidden = false; wsTimer = setTimeout(connect, Math.min(5000, 500 * 2 ** wsRetry++)); };
 }
@@ -82,25 +91,91 @@ function onMsg(m) {
       if (r.name === 'tour' && S.tour && S.tour.state !== 'done') send({ t: 'tour_info', id: r.arg });
       break;
     case 'table': onTable(m.s, m.ev || []); break;
-    case 'tour': S.tour = m.d; if (r.name === 'tour' && r.arg === m.d.id) render(); break;
+    case 'tour':
+      S.tour = m.d;
+      if (r.name === 'tour' && r.arg === m.d.id) render();
+      else if (S.tlobby && sheetOpen()) { const T = S.tables[S.tid]; if (T && T.st.tour && T.st.tour.id === m.d.id) $('#sheet').innerHTML = tlobbyHtml(T.st); }
+      break;
     case 'toast': toast(m.msg); break;
-    case 'hud': if (r.name === 'table' && m.d.table === S.tid) openSheet(hudHtml(m.d)); break;
+    case 'hud': if (m.rid === RID && r.name === 'table' && m.d.table === S.tid) { S.note = { seat: m.d.seat, tag: m.d.note ? m.d.note.tag : 0 }; openSheet(hudHtml(m.d)); } break;
     case 'err': toast(m.msg, true); break;
-    case 'joined': closeSheet(); go('table/' + m.table); break;
+    case 'joined': if (m.rid && m.rid !== RID) break; closeSheet(); go('table/' + m.table); break;
     case 'left':
-      if (m.amt == null) { toast('이번 핸드가 끝나면 자리에서 일어납니다.'); break; }
+      if (m.amt == null) { if (!POP || S.tid === m.table) toast('이번 핸드가 끝나면 자리에서 일어납니다.'); break; }
       delete S.tables[m.table];
+      if (POP) { if (S.tid === m.table) window.close(); break; }
       toast(m.why === 'idle' ? `오래 자리를 비워 테이블에서 나왔습니다. 잭칩 ${fmt(m.amt)} 반환` : `잭칩 ${fmt(m.amt)} 을(를) 지갑으로 돌려받았습니다.`);
       if (S.tid === m.table) { closeSheet(); go('cash'); }
       break;
     case 'busted': if (S.tid === m.table) rebuySheet(m.table, m.min, m.max, true); else toast('칩이 모두 떨어진 테이블이 있습니다.'); break;
-    case 'moved': delete S.tables[m.from]; toast(`${m.name}(으)로 자리를 옮깁니다.`); if (S.tid === m.from || r.name !== 'table') go('table/' + m.to, true); break;
+    case 'moved':
+      delete S.tables[m.from];
+      if (S.tid === m.from) { toast(`${m.name}(으)로 자리를 옮깁니다.`); go('table/' + m.to, true); }
+      else if (!POP && !winOpen(m.tour)) { toast(`${m.name}(으)로 자리를 옮깁니다.`); if (r.name !== 'table') go('table/' + m.to, true); }
+      break;
     case 'closed': delete S.tables[m.table]; if (S.tid === m.table) go(m.tour ? 'tour/' + m.tour : 'lobby', true); break;
-    case 'tour_start': toast(`${m.name} 시작!`); if (r.name !== 'table' || !(S.tables[S.tid] && S.tables[S.tid].st.me >= 0)) go('table/' + m.table); break;
-    case 'tour_out': outSheet(m); break;
+    case 'tour_start':
+      if (POP) { if (myTour() === m.id) { spinToast(m); go('table/' + m.table, true); } break; }
+      spinToast(m);
+      if (winOpen(m.id)) break;                    // 새 창이 맡는다
+      if (r.name !== 'table' || !(S.tables[S.tid] && S.tables[S.tid].st.me >= 0)) go('table/' + m.table);
+      break;
+    case 'tour_out': if (POP ? myTour() === m.id : !winOpen(m.id)) outSheet(m); break;
+    case 'tour_break': if (POP ? myTour() === m.id : !winOpen(m.id)) toast(`${m.name} · 휴식 ${Math.round(m.sec / 60 * 10) / 10}분${m.addon ? ' · 애드온을 받을 수 있습니다' : ''}`); break;
     case 'replaced': S.replaced = true; openSheet(`<h3>다른 기기에서 접속했습니다</h3><p>같은 계정은 한 곳에서만 플레이할 수 있습니다.</p><div style="height:16px"></div><a class="btn p" data-a="reconnect">여기서 다시 연결</a>`, true); break;
   }
 }
+
+function spinToast(m) { toast(m.mult ? `${m.name} 시작! 상금 ${m.mult}배 · 우승 ${fmt(m.prize)}` : `${m.name} 시작!`); }
+// 이 창이 지금 보고 있는 대회(대회 정보 화면이거나 그 대회의 테이블)
+function myTour() { const r = cur(); if (r.name === 'tour') return r.arg; const T = S.tables[S.tid]; return T && T.st && T.st.tour ? T.st.tour.id : ''; }
+
+/* ---------- 새 창 · 타일 정렬 ---------- */
+const WID = Math.random().toString(36).slice(2);
+const CH = window.BroadcastChannel ? new BroadcastChannel('jp-win') : null;
+function winOpen(key) { const w = S.wins[key]; return !!(w && !w.closed); }
+function openWin(path, key) {
+  let w = null;
+  try { w = window.open(location.pathname + '?w=1#/' + path, 'jp_' + String(key).replace(/\W/g, '_'), 'popup=yes,width=520,height=800'); } catch (e) {}
+  if (w) S.wins[key] = w;
+  return w;
+}
+if (CH) CH.onmessage = e => {
+  const m = e.data || {};
+  if (m.t === 'who' && POP) CH.postMessage({ t: 'iam', id: WID });
+  if (m.t === 'iam' && S.tileIds) S.tileIds.add(m.id);
+  if (m.t === 'lay' && POP) tileSelf(m.ids);
+};
+function tile() {
+  // 열려 있는 테이블 창들을 화면에 바둑판으로 나눠 놓는다. 각 창이 자기 자리를 찾아 스스로 움직인다.
+  if (!CH) return toast('이 브라우저에서는 창 정렬을 쓸 수 없습니다.', true);
+  S.tileIds = new Set(POP ? [WID] : []); CH.postMessage({ t: 'who' });
+  setTimeout(() => {
+    const ids = [...S.tileIds].sort(); S.tileIds = null;
+    if (!ids.length) return toast('열려 있는 테이블 창이 없습니다.');
+    CH.postMessage({ t: 'lay', ids }); if (POP) tileSelf(ids);
+  }, 250);
+}
+function tileSelf(ids) {
+  const i = ids.indexOf(WID); if (i < 0) return;
+  const n = ids.length, cols = n <= 3 ? n : Math.ceil(n / 2), rows = Math.ceil(n / cols);
+  const sx = screen.availLeft || 0, sy = screen.availTop || 0, w = Math.floor(screen.availWidth / cols), h = Math.floor(screen.availHeight / rows);
+  try { window.resizeTo(w, h); window.moveTo(sx + (i % cols) * w, sy + Math.floor(i / cols) * h); } catch (e) {}
+}
+function swTable(d) {
+  // 내가 플레이 중인 다른 테이블로 넘어간다
+  const tabs = S.me ? S.me.tables : []; if (tabs.length < 2) return;
+  const i = tabs.findIndex(t => t.id === S.tid), n = tabs[(i + d + tabs.length) % tabs.length];
+  if (n && n.id !== S.tid) go('table/' + n.id, true);
+}
+let whT = 0;
+window.addEventListener('wheel', e => {
+  // PC: 좌우 스크롤(트랙패드 두 손가락, 또는 Shift+휠)로 테이블을 넘긴다
+  if (cur().name !== 'table' || sheetOpen() || (e.target.closest && e.target.closest('input'))) return;
+  const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
+  if (Math.abs(dx) < 24 || Date.now() - whT < 450) return;
+  whT = Date.now(); swTable(dx > 0 ? 1 : -1);
+}, { passive: true });
 
 /* ---------- 이동 ---------- */
 function cur() { const h = location.hash.replace(/^#\/?/, '') || 'lobby'; const i = h.indexOf('/'); return i < 0 ? { name: h, arg: '' } : { name: h.slice(0, i), arg: h.slice(i + 1) }; }
@@ -114,7 +189,7 @@ function onRoute() {
   if (r.name === 'tour') { if (!S.tour || S.tour.id !== r.arg) S.tour = null; send({ t: 'tour_info', id: r.arg }); }
   if (r.name === 'history') loadHistory();
   if (r.name === 'my') loadStats();
-  if (r.name === 'hand') { S.hand = null; api('/api/hand/' + r.arg).then(d => { S.hand = d.hand || false; render(); }); }
+  if (r.name === 'hand') { S.hand = null; S.rp = 0; clearInterval(S.rpTimer); S.rpTimer = 0; api('/api/hand/' + r.arg).then(d => { S.hand = d.hand || false; render(); }); }
   render();
   $('#main').scrollTop = 0;
 }
@@ -127,6 +202,7 @@ function render() {
   const r = cur();
   const authed = !!S.token;
   document.body.classList.toggle('auth', !authed);
+  document.body.classList.toggle('pop', POP);
   const tb = $('#table');
   if (!authed) { tb.hidden = true; $('#main').innerHTML = authHtml(); return; }
   const base = { tour: 'tours', hand: 'history' }[r.name] || r.name;
@@ -134,7 +210,7 @@ function render() {
   const w = S.me ? S.me.wallet : {};
   $('#side').innerHTML = `<div class="brand lg"><img src="img/logo.svg" alt="JACKPUB"><small>ONLINE</small></div>` + NAV.map(n => `<a class="nv ${n[0] === base ? 'on' : ''}" href="#/${n[0]}">${ic(n[2])}${n[1]}</a>`).join('') +
     (S.me ? `<div class="sw2"><small>보유 잭칩</small><b class="num"><span class="coin"></span>${fmt(w.chip)}</b><a class="btn p sm" style="width:100%" data-a="shop">+ 충전</a></div>
-    <div class="who">${av(S.me.user.nick, S.me.user.av)}<span>${esc(S.me.user.nick)}</span></div>` : '');
+    <a class="nv tl" data-a="tile">${ic('list')}테이블 창 정렬</a><div class="who">${av(S.me.user.nick, S.me.user.av)}<span>${esc(S.me.user.nick)}</span></div>` : '');
   if (r.name === 'table') { tb.hidden = false; tableRender(); return; }
   tb.hidden = true; tb.innerHTML = ''; tb.dataset.id = '';
   const f = { lobby: lobbyHtml, tours: toursHtml, tour: tourHtml, cash: cashHtml, history: historyHtml, hand: handHtml, my: myHtml }[r.name] || lobbyHtml;
@@ -183,15 +259,16 @@ function tourRow(t) {
   const sng = t.type === 'sng';
   const when = sng ? `<b>상시</b><small>${t.seats}인</small>` : `<b class="num">${hm(t.start)}</b><small>${t.state === 'running' ? '진행' : t.state === 'reg' ? dayLabel(t.start) : '종료'}</small>`;
   let sub = buyinHtml(t.buyin) + ' · ';
-  if (t.state === 'running') sub += `${t.alive}/${t.entries}명 남음 · Lv.${t.level}`;
-  else if (t.state === 'reg') sub += sng ? `${t.entries}/${t.max}명 대기` : `${t.entries}명 등록` + (t.gtd ? ` · 보장 ${fmt(t.gtd)}` : '');
+  if (t.state === 'running') sub += `${t.alive}/${t.entries}명 남음 · Lv.${t.level}` + (t.mult ? ` · 상금 ${t.mult}배` : '') + (t.brk ? ' · 휴식 중' : '');
+  else if (t.state === 'reg') sub += sng ? `${t.entries}/${t.max}명 대기` + (t.spin ? ' · 상금 최대 25배' : '') : `${t.entries}명 등록` + (t.gtd ? ` · 보장 ${fmt(t.gtd)}` : '');
   else sub += t.winner ? `우승 ${esc(t.winner)}` : `${t.entries}명`;
   let end = '';
   if (t.state === 'reg' && !sng) end = `<small class="num" data-cd="${t.start}"></small>`;
   else if (t.state === 'running') end = `<small class="num">상금 ${short(t.pool)}</small>`;
   else if (sng && t.state === 'reg') end = `<small>가득 차면 시작</small>`;
   const mine = S.me.tours.some(x => x.id === t.id);
-  return `<a class="row" href="#/tour/${t.id}"><div class="when">${when}</div><div class="mid"><b>${esc(t.name)}${mine ? ' <span class="tag o">내 대회</span>' : ''}</b><small>${sub}</small></div><div class="end">${tourTag(t)}${end}</div></a>`;
+  const star = t.tpl ? `<i class="star ${S.favs.includes(t.tpl) ? 'on' : ''}" data-a="fav" data-tpl="${t.tpl}">★</i>` : '';
+  return `<a class="row" href="#/tour/${t.id}"><div class="when">${when}</div><div class="mid"><b>${esc(t.name)}${mine ? ' <span class="tag o">내 대회</span>' : ''}</b><small>${sub}</small></div><div class="end">${tourTag(t)}${end}</div>${star}</a>`;
 }
 function balHtml() { return `<a class="bal num" data-a="shop"><i class="chipi"></i>${fmt(S.me.wallet.chip)}<em>+</em></a>`; }
 function barHtml(title) {
@@ -200,9 +277,9 @@ function barHtml(title) {
 function pcardHtml() {
   // 잭랜드 홈의 프로필 카드와 같은 구성: 위는 프로필, 아래는 보유 재화 4칸
   const u = S.me.user, w = S.me.wallet;
-  const it = (icon, n, label) => `<div><span class="icn">${icon}</span><b>${fmt(n)}</b><small>${label}</small></div>`;
+  const it = (icon, n, label, c) => `<div ${c ? `data-a="tkgo" data-c="${c}"` : 'data-a="shop"'}><span class="icn">${icon}</span><b>${fmt(n)}</b><small>${label}</small></div>`;
   return `<div class="pcard"><div class="pt"><a data-a="avatar">${av(u.nick, u.av)}</a><div class="nm"><b>${esc(u.nick)}</b><small>${esc(u.branch || 'JACKPUB ONLINE')} · ${tierIc(u.tier)}<i>${esc(u.tier)}</i></small></div><a class="btn s sm" data-a="shop">충전</a></div>
-    <div class="wallet num">${it('<i class="chipi lg"></i>', w.chip, '잭칩')}${it('<i class="tk2"></i>', w.ticket_d || 0, '데일리 이용권')}${it('<i class="tk2 f"></i>', w.ticket_f || 0, '무료 이용권')}${it('<i class="tk2 b"></i>', w.ticket_b || 0, '빅토너 이용권')}</div></div>`;
+    <div class="wallet num">${it('<i class="chipi lg"></i>', w.chip, '잭칩')}${it('<i class="tk2"></i>', w.ticket_d || 0, '데일리 이용권', 'ticket_d')}${it('<i class="tk2 f"></i>', w.ticket_f || 0, '무료 이용권', 'ticket_f')}${it('<i class="tk2 b"></i>', w.ticket_b || 0, '빅토너 이용권', 'ticket_b')}</div></div>`;
 }
 function myCards() {
   let h = '';
@@ -210,7 +287,7 @@ function myCards() {
     const T = S.tables[tb.id], st = T && T.st, s = st && st.me >= 0 ? st.seats[st.me] : null;
     const turn = st && st.act === st.me && st.me >= 0;
     h += `<a class="mine" href="#/table/${tb.id}"><span class="tag o">${tb.kind === 'tour' ? '내 대회 · 플레이 중' : '내 테이블'}</span>${turn ? ' <span class="tag g">내 차례</span>' : ''}
-      <b>${esc(tb.name)}</b><div class="ln"><span>${st && st.tour ? `순위 <b style="display:inline;color:var(--tx)" class="num">${st.tour.rank}</b> / ${st.tour.alive}` : (tb.kind === 'cash' ? 'NLH' : '')}</span>
+      <b>${esc(tb.name)}</b><div class="ln"><span>${st && st.tour ? `순위 <b style="display:inline;color:var(--tx)" class="num">${st.tour.rank}</b> / ${st.tour.alive}` : (tb.kind === 'cash' ? GN[tb.game] || 'NLH' : '')}</span>
       <span>${s ? '스택 ' + fmt(s.stack) : ''}</span><i>테이블로 ›</i></div></a>`;
   }
   return h;
@@ -234,6 +311,7 @@ function lobbyHtml() {
       <a data-a="quick"><em>♠</em>빠른 참가<i>›</i></a>
       <a href="#/cash"><em>♦</em>NLH<i>›</i></a>
       <a data-a="filter" data-f="sng"><em>♣</em>싯앤고<i>›</i></a>
+      <a data-a="missions"><em>★</em>미션${S.me.bonus ? '<u class="dot"></u>' : ''}<i>›</i></a>
     </div>
     <div class="livebar num"><span>${fmt(L.playing)}명 플레이 중</span><i>대회 진행 ${run} · 등록 ${regn}</i><i>NLH ${ct} 테이블</i><i>싯앤고 대기 ${sngWait}명</i></div></div>
   <div>${myCards()}<div class="sec"><h3>다가오는 대회</h3><a href="#/tours"><span>전체 일정 ›</span></a></div>
@@ -242,17 +320,18 @@ function lobbyHtml() {
 
 /* ---------- 토너먼트 ---------- */
 function toursHtml() {
-  const F = [['all', '전체'], ['mtt', 'MTT'], ['sng', '싯앤고'], ['free', '프리롤'], ['mine', '내 대회']];
-  const f = S.tourFilter;
+  const F = [['all', '전체'], ['fav', '★ 관심'], ['mtt', 'MTT'], ['sng', '싯앤고'], ['turbo', '터보'], ['tk', '이용권'], ['free', '프리롤'], ['mine', '내 대회']];
+  const f = F.some(x => x[0] === S.tourFilter) ? S.tourFilter : 'all';
   const mineIds = new Set(S.me.tours.map(t => t.id));
-  let ts = S.lobby.tours.filter(t => f === 'all' || (f === 'mtt' && t.type === 'mtt') || (f === 'sng' && t.type === 'sng') || (f === 'free' && !t.buyin.amt) || (f === 'mine' && mineIds.has(t.id)));
+  let ts = S.lobby.tours.filter(t => f === 'all' || (f === 'mtt' && t.type === 'mtt') || (f === 'sng' && t.type === 'sng') || (f === 'free' && !t.buyin.amt) || (f === 'mine' && mineIds.has(t.id)) ||
+    (f === 'fav' && S.favs.includes(t.tpl)) || (f === 'turbo' && t.level_sec <= 240) || (f === 'tk' && t.buyin.amt && t.buyin.cur.startsWith('ticket')));
   const g = st => ts.filter(st);
   const sec = (title, sub, arr) => arr.length ? `<div><div class="sec"><h3>${title}</h3><span>${sub}</span></div>${arr.map(tourRow).join('')}</div>` : '';
   const body = sec('진행 중', '레이트 레지 · 관전', g(t => t.state === 'running')) + sec('등록 중', '곧 시작', g(t => t.state === 'reg' && t.type === 'mtt')) +
     sec('싯앤고', '인원이 차면 바로 시작', g(t => t.state === 'reg' && t.type === 'sng')) + sec('종료', '', g(t => t.state === 'done' || t.state === 'cancelled'));
   return `${barHtml('토너먼트')}
     <div class="chips">${F.map(x => `<a class="chip ${x[0] === f ? 'on' : ''}" data-a="filter" data-f="${x[0]}">${x[1]}</a>`).join('')}</div>
-    ${myCards()}<div class="cols2">${body || '<div class="empty">해당하는 대회가 없습니다.</div>'}</div>`;
+    ${myCards()}<div class="cols2">${body || `<div class="empty">${f === 'fav' ? '대회 이름 옆의 ★ 을 누르면 관심 대회로 모아 볼 수 있습니다.<br>관심 대회는 시작 5분 전에 알려 드립니다.' : '해당하는 대회가 없습니다.'}</div>`}</div>`;
 }
 function tourHtml(id) {
   const d = S.tour;
@@ -266,6 +345,9 @@ function tourHtml(id) {
     body = [['바이인', buyinHtml(d.buyin) + (d.buyin.cur !== 'chip' && d.buyin.amt ? ' ' + CUR[d.buyin.cur] : '')], ['시작 칩', `${fmt(d.stack)} (${Math.round(d.stack / bb)}BB)`],
       ['레벨 시간', `${Math.round(d.level_sec / 60 * 10) / 10}분`], ['테이블', `${d.seats}인`],
       ['레이트 레지', d.late_levels ? `Lv.${d.late_levels}까지` : '없음'], ['리엔트리', d.reentry ? `${d.reentry}회` : '없음'],
+      ...(d.early ? [['얼리버드', `시작 전에 등록하면 칩 +${d.early}%${d.me.early ? ' (적용됨)' : ''}`]] : []),
+      ...(d.addon ? [['애드온', `레이트 레지 마감 뒤 휴식 때 칩 +${fmt(d.addon)} (바이인과 같은 값)`]] : []),
+      ...(d.spin ? [['픽앤고', '시작할 때 상금 배수 추첨 (2 · 3 · 5 · 10 · 25배) · 1등이 모두 가져갑니다']] : []),
       ['액션 시간', '15초 + 타임뱅크 30초'], ['입상', `${d.prizes.length}명`], ['보장 상금', d.gtd ? fmt(d.gtd) : '없음']]
       .map(k => `<div class="kv"><span>${k[0]}</span><b>${k[1]}</b></div>`).join('');
   } else if (tab === 'blind') {
@@ -284,7 +366,7 @@ function tourHtml(id) {
   const cost = `<div class="cost">바이인<b>${buyinHtml(d.buyin)}</b></div>`;
   if (d.state === 'reg') foot = me.in ? `${cost}<a class="btn d" data-a="unreg" data-id="${d.id}">등록 취소</a>` : `${cost}<a class="btn p" data-a="reg" data-id="${d.id}">등록하기</a>`;
   else if (d.state === 'running') {
-    if (me.alive) foot = `<a class="btn p" href="#/table/${me.table}">내 테이블로</a>`;
+    if (me.alive) foot = (d.hud && d.hud.addon ? `<a class="btn s" data-a="addon" data-id="${d.id}">애드온 +${short(d.hud.addon.chips)}</a>` : '') + `<a class="btn p" href="#/table/${me.table}">내 테이블로</a>`;
     else if (d.late && me.count <= d.reentry) foot = `${cost}<a class="btn p" data-a="reg" data-id="${d.id}">${me.in ? '리엔트리' : '레이트 등록'}</a>`;
     else if (d.tables.length) foot = `<a class="btn s" href="#/table/${d.tables[0].id}">관전하기</a>`;
   }
@@ -292,7 +374,7 @@ function tourHtml(id) {
     : d.state === 'reg' && !sng ? `<div><small>시작까지</small><b class="num" style="color:var(--or)" data-cd="${d.start}"></b></div>`
     : `<div><small>상태</small><b>${d.state === 'reg' ? `${d.entries}/${d.max} 대기` : d.state === 'done' ? '종료' : '취소'}</b></div>`;
   return `<div class="top"><a href="#/tours">${ic('back')}</a><div class="sub">대회 정보</div><span style="width:22px"></span></div>
-    <div class="dhead" style="--bn:url(${heroImg(d)})">${tourTag(d)} <span class="tag n">NLH · ${d.seats}인</span> ${d.tag ? `<span class="tag n">${esc(d.tag)}</span>` : ''} ${d.reentry ? '<span class="tag n">리엔트리</span>' : ''}
+    <div class="dhead" style="--bn:url(${heroImg(d)})">${tourTag(d)} <span class="tag n">NLH · ${d.seats}인</span> ${d.tag ? `<span class="tag n">${esc(d.tag)}</span>` : ''} ${d.reentry ? '<span class="tag n">리엔트리</span>' : ''} ${d.addon ? '<span class="tag n">애드온</span>' : ''} ${d.mult ? `<span class="tag o">상금 ${d.mult}배</span>` : ''} ${d.tpl ? `<i class="star ${S.favs.includes(d.tpl) ? 'on' : ''}" data-a="fav" data-tpl="${d.tpl}">★</i>` : ''}
       <h1>${esc(d.name)}</h1><p>${sng ? `${d.max}명이 모이면 바로 시작합니다.` : `${dayLabel(d.start)} ${hm(d.start)} 시작` + (d.late_levels ? ` · 레이트 레지 Lv.${d.late_levels}까지` : '')}${d.winner ? ` · 우승 ${esc(d.winner)}` : ''}</p>
       <div class="kpi"><div><small>${d.gtd > d.entries * 1 && !d.final ? '보장 상금' : '총 상금'}</small><b class="num">${fmt(d.pool)}</b></div>
         <div><small>${d.state === 'running' ? '남은 인원' : '등록'}</small><b class="num">${d.state === 'running' ? d.alive + ' / ' + d.entries : d.entries + '명'}</b></div>${k3}</div></div>
@@ -302,21 +384,23 @@ function tourHtml(id) {
 
 /* ---------- 캐시 ---------- */
 function cashHtml() {
-  const n = S.cashN;
-  const rows = S.lobby.cash.filter(c => c.n === n);
+  const K = [['nlh-8', 'NLH 8인'], ['nlh-6', 'NLH 6인'], ['plo-6', '오마하 6인'], ['aof-4', '올인폴드 4인']], k = S.cashK, game = k.split('-')[0];
+  const rows = S.lobby.cash.filter(c => (c.game || 'nlh') + '-' + c.n === k);
+  const tip = { nlh: '블라인드만 고르면 빈 자리가 있는 테이블로 자동 착석합니다.', plo: '팟 리밋 오마하: 카드 4장을 받고, 그중 정확히 2장과 보드 3장으로 족보를 만듭니다. 베팅은 팟 크기까지.',
+    aof: '올인 아니면 폴드: 바이인 10BB 고정, 프리플랍에 올인하거나 폴드만 할 수 있습니다.' }[game];
   return `${barHtml('NLH')}
-    <div class="chips"><a class="chip ${n === 8 ? 'on' : ''}" data-a="cashn" data-n="8">NLH 8인</a><a class="chip ${n === 6 ? 'on' : ''}" data-a="cashn" data-n="6">NLH 6인</a></div>
+    <div class="chips">${K.map(x => `<a class="chip ${x[0] === k ? 'on' : ''}" data-a="cashn" data-k="${x[0]}">${x[1]}</a>`).join('')}</div>
     ${myCards()}<div class="stakes">${rows.map(c => `<div class="stake" data-a="buyin" data-id="${c.id}"><div class="bb"><b class="num">${short(c.sb)}/${short(c.bb)}</b><small>${c.label}</small></div>
       <div class="mid">바이인 <i class="num">${fmt(c.min)}–${fmt(c.max)}</i><br>${c.tables} 테이블 · ${c.players}명${c.avg ? ` · 평균 팟 <i class="num">${fmt(c.avg)}</i>` : ''}</div><div class="go">입장</div></div>`).join('')}</div>
-    <p class="empty" style="padding:18px 0 0">블라인드만 고르면 빈 자리가 있는 테이블로 자동 착석합니다.<br>레이크 5% (최대 3BB, 플랍을 본 팟만)</p>`;
+    <p class="empty" style="padding:18px 0 0">${tip}<br>레이크 5% (최대 3BB, 플랍을 본 팟만)</p>`;
 }
 function buyinSheet(id) {
-  const c = S.lobby.cash.find(x => x.id === id && x.n === S.cashN); if (!c) return;
+  const c = S.lobby.cash.find(x => x.id === id && (x.game || 'nlh') + '-' + x.n === S.cashK); if (!c) return;
   const chip = S.me.wallet.chip;
   if (chip < c.min) return openSheet(`<h3>잭칩이 부족합니다</h3><p>이 테이블의 최소 바이인은 ${fmt(c.min)} 입니다. 보유 ${fmt(chip)}</p><div style="height:16px"></div><a class="btn p" data-a="shop">무료 충전 받기</a>`);
   const max = Math.min(c.max, Math.floor(chip / c.bb) * c.bb), def = Math.min(max, Math.max(c.min, c.bb * 100));
-  S.buy = { id, n: c.n, amt: def, auto: false, bb: c.bb };
-  openSheet(`<h3>NLH ${c.n}인 · <i class="num">${fmt(c.sb)}/${fmt(c.bb)}</i></h3><p>보유 잭칩 ${fmt(chip)} · 빈 자리 있는 테이블로 자동 착석</p>
+  S.buy = { id, n: c.n, game: c.game || 'nlh', amt: def, auto: false, bb: c.bb };
+  openSheet(`<h3>${GN[c.game] || 'NLH'} ${c.n}인 · <i class="num">${fmt(c.sb)}/${fmt(c.bb)}</i></h3><p>보유 잭칩 ${fmt(chip)} · 빈 자리 있는 테이블로 자동 착석</p>
     <div class="amt num" id="buyamt">${fmt(def)}<small>${Math.round(def / c.bb)} BB</small></div>
     <input type="range" id="buyr" min="${c.min}" max="${max}" step="${c.bb}" value="${def}" style="--p:${max > c.min ? (def - c.min) / (max - c.min) * 100 : 100}%">
     <div class="slx num"><span>최소 ${fmt(c.min)}</span><span>최대 ${fmt(max)}</span></div>
@@ -344,15 +428,28 @@ function shopSheet() {
   openSheet(`<h3>충전</h3><p>잭칩과 이용권은 게임 안에서만 쓰는 가상 재화입니다.</p>
     <div class="panel" style="margin-top:14px"><div class="kv" style="border:0;padding:0"><span>보유 잭칩</span><b class="num"><span class="coin"></span>${fmt(w.chip)}</b></div></div>
     <div style="height:12px"></div>
-    <a class="btn p" data-a="bonus" ${S.me.bonus ? '' : 'disabled'}>${S.me.bonus ? '오늘의 무료 충전 받기 (잭칩 20,000 + 데일리 이용권 1장)' : '오늘의 무료 충전은 이미 받았습니다'}</a>
+    <a class="btn p" data-a="bonus" ${S.me.bonus ? '' : 'disabled'}>${S.me.bonus ? '오늘의 출석 보상 받기' : '오늘의 출석 보상은 이미 받았습니다'}</a>
+    <div style="height:8px"></div><a class="btn s" data-a="missions">출석판 · 오늘의 미션 보기</a>
     <div style="height:8px"></div><a class="btn d" disabled>결제 충전 — 연동 준비 중</a>`);
+}
+async function missionSheet() {
+  if (!sheetOpen()) openSheet('<h3>출석 · 미션</h3><div class="empty">불러오는 중…</div>');
+  const d = await api('/api/missions'); if (!d.ok || !sheetOpen()) return;
+  const rw = r => Object.entries(r).map(([k, v]) => k === 'chip' ? `잭칩 ${short(v)}` : `${CUR[k]} ${v}장`).join(' + ');
+  const a = d.attend;
+  openSheet(`<h3>출석 · 미션</h3><p>매일 접속해 출석 보상을 받으세요. 하루라도 거르면 1일차로 돌아갑니다.</p>
+    <div class="att">${a.rewards.map((r, i) => `<div class="${i + 1 < a.day || (i + 1 === a.day && a.done) ? 'got' : i + 1 === a.day ? 'now' : ''}"><small>${i + 1}일</small><b class="num">${r.chip / 1000}K</b><i>${r.ticket_b ? '빅토너' : (r.ticket_f ? '무료+' : '') + '이용권'}</i></div>`).join('')}</div>
+    <a class="btn p" data-a="bonus" ${a.done ? 'disabled' : ''}>${a.done ? '오늘 출석 완료' : `${a.day}일차 받기 · ${rw(a.rewards[a.day - 1])}`}</a>
+    <div class="sec" style="margin-top:16px"><h3>오늘의 미션</h3><span>자정에 초기화</span></div>
+    ${d.missions.map(m => `<div class="ms"><div><b>${m.title}</b><small>${rw(m.reward)}</small><span class="pg"><i style="width:${Math.round(m.prog / m.goal * 100)}%"></i></span></div>
+      ${m.claimed ? '<a class="btn sm d" disabled>완료</a>' : m.prog >= m.goal ? `<a class="btn sm p" data-a="mclaim" data-key="${m.key}">받기</a>` : `<a class="btn sm s num" disabled>${m.prog} / ${m.goal}</a>`}</div>`).join('')}`);
 }
 function outSheet(m) {
   const win = m.place === 1;
   openSheet(`<h3>${win ? '🏆 우승!' : `<i>${m.place}위</i>로 마감`}</h3><p>${esc(m.name)} · 총 ${m.total}명 참가</p>
     <div class="amt num">${m.prize ? '+' + fmt(m.prize) : '입상 실패'}<small>${m.prize ? '상금이 지갑에 들어왔습니다' : (m.reentry ? '레이트 레지 중이라 다시 참가할 수 있습니다' : '다음 대회에서 다시 도전하세요')}</small></div><div style="height:14px"></div>
     ${m.reentry ? `<a class="btn p" data-a="reg" data-id="${m.id}">리엔트리 (${buyinHtml(m.buyin)})</a><div style="height:8px"></div>` : ''}
-    <a class="btn s" data-a="tourpage" data-id="${m.id}">대회 결과 보기</a><div style="height:8px"></div><a class="btn d" data-a="tolobby">로비로</a>`, true);
+    <a class="btn s" data-a="tourpage" data-id="${m.id}">대회 결과 보기</a><div style="height:8px"></div><a class="btn d" data-a="tolobby">${POP ? '창 닫기' : '로비로'}</a>`, true);
 }
 
 /* ---------- 기록 · MY ---------- */
@@ -371,7 +468,7 @@ function historyHtml() {
       <path d="M${pts.length > 1 ? xy.join(' L') : '0 ' + xy[0].split(' ')[1] + ' L320 ' + xy[0].split(' ')[1]}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/></svg>` : '<div class="empty" style="padding:18px 0">최근 7일간 NLH 기록이 없습니다.</div>';
   const list = hs == null ? '<div class="empty">불러오는 중…</div>' : hs.length ? hs.map(h => {
     const cs = h.hole ? h.hole.split(' ') : [];
-    return `<a class="hh" href="#/hand/${h.id}"><div class="cs">${cs.map(c => card(c)).join('')}</div><div class="mid"><b>${esc(h.summary || '핸드')}</b><small>${h.kind === 'cash' ? 'NLH' : '토너먼트'} · ${ago(h.at)}</small></div>
+    return `<a class="hh" href="#/hand/${h.id}"><div class="cs">${cs.map(c => card(c)).join('')}</div><div class="mid"><b>${esc(h.summary || '핸드')}</b><small>${h.kind === 'cash' ? '링 게임' : '토너먼트'} · ${ago(h.at)}</small></div>
       <div class="pl num ${h.net > 0 ? 'pos' : h.net < 0 ? 'neg' : ''}">${h.net > 0 ? '+' : ''}${fmt(h.net)}</div></a>`;
   }).join('') : '<div class="empty">아직 플레이한 핸드가 없습니다.<br>NLH나 싯앤고에 참가해 보세요.</div>';
   const res = (st.results || []).slice(0, 6).map(r => `<div class="kv"><span>${esc(r.name || r.id)}</span><b class="num">${r.place}위${r.entries ? ' / ' + r.entries : ''}${r.prize ? ' · +' + fmt(r.prize) : ''}</b></div>`).join('');
@@ -382,6 +479,42 @@ function historyHtml() {
     <div><div class="sec"><h3>핸드 기록</h3><span>최근 40개</span></div>${list}</div></div>`;
 }
 function ago(ts) { const s = Date.now() / 1000 - ts; return s < 60 ? '방금' : s < 3600 ? Math.floor(s / 60) + '분 전' : s < 86400 ? Math.floor(s / 3600) + '시간 전' : Math.floor(s / 86400) + '일 전'; }
+function rpSteps(h) {
+  // 핸드 기록을 한 단계씩 되짚는다: 블라인드 → 액션 하나하나 → 보드 → 결과
+  if (h._steps) return h._steps;
+  const P = {}; h.players.forEach(p => P[p.seat] = { stack: p.start, bet: 0, fold: false, last: '' });
+  let pot = 0; const steps = [], NB = { pre: 0, flop: 3, turn: 4, river: 5 }, SN = { pre: '프리플랍', flop: '플랍', turn: '턴', river: '리버' };
+  const snap = (txt, n, who, extra) => steps.push(Object.assign({ txt, board: h.board.slice(0, n), who, pot: pot + Object.values(P).reduce((a, p) => a + p.bet, 0), P: JSON.parse(JSON.stringify(P)) }, extra));
+  const putTo = (s, to) => { const p = P[s]; if (!p) return; const d = Math.max(0, Math.min(p.stack, to - p.bet)); p.stack -= d; p.bet += d; };
+  const collect = () => { for (const k in P) { pot += P[k].bet; P[k].bet = 0; if (!P[k].fold) P[k].last = ''; } };
+  if (h.ante) for (const k in P) { const a = Math.min(h.ante, P[k].stack); P[k].stack -= a; pot += a; }
+  if (h.sbi != null && h.sbi >= 0) { putTo(h.sbi, h.sb); if (P[h.sbi]) P[h.sbi].last = 'SB'; putTo(h.bbi, h.bb); if (P[h.bbi]) P[h.bbi].last = 'BB'; }
+  snap('블라인드', 0, -1);
+  let street = 'pre';
+  const nm = {}; h.players.forEach(p => nm[p.seat] = p.name);
+  for (const a of h.actions) {
+    if (a[0] !== street) { collect(); street = a[0]; snap(SN[street], NB[street], -1); }
+    const p = P[a[1]]; if (!p) continue;
+    if (a[2] === 'fold') p.fold = true; else if (a[3]) putTo(a[1], a[3]);
+    p.last = SAY[a[2]];
+    snap(`${nm[a[1]]} ${SAY[a[2]]}${a[3] ? ' ' + fmt(a[3]) : ''}`, NB[street], a[1]);
+  }
+  collect();
+  for (const k of ['flop', 'turn', 'river']) if (NB[k] > NB[street] && h.board.length >= NB[k]) { street = k; snap(SN[k], NB[k], -1); }
+  h.players.forEach(p => { P[p.seat].stack = p.start + p.net; P[p.seat].last = p.net > 0 ? '+' + fmt(p.net) : ''; });
+  pot = 0;
+  snap('결과 · ' + h.winners.map(w => `${w.run ? w.run + '차 ' : ''}${w.seats.map(s => nm[s]).join(', ')} +${fmt(w.amt)}`).join(' / '), h.board.length, -1, { board2: h.board2 && h.board2.length ? h.board2 : null, end: true });
+  return (h._steps = steps);
+}
+function rpHtml(h) {
+  const steps = rpSteps(h), i = Math.max(0, Math.min(steps.length - 1, S.rp)), x = steps[i], myId = S.me.user.id;
+  const rows = h.players.map(p => { const q = x.P[p.seat];
+    return `<div class="rpp ${q.fold ? 'fold' : ''} ${x.who === p.seat ? 'on' : ''}"><span class="nm">${esc(p.name)}${p.seat === h.button ? ' <span class="tag n">D</span>' : ''}${p.uid === myId ? ' <span class="tag o">나</span>' : ''}</span>
+      <span class="cs">${(p.hole && p.hole.length ? p.hole : ['', '']).map(c => card(c)).join('')}</span><span class="lt">${q.last || ''}</span><b class="num">${q.bet ? fmt(q.bet) : ''}</b><i class="num">${fmt(q.stack)}</i></div>`; }).join('');
+  return `<div class="rp"><div class="rpb">${[0, 1, 2, 3, 4].map(k => card(x.board[k] || null)).join('')}</div>${x.board2 ? `<div class="rpb">${x.board2.map(c => card(c)).join('')}</div>` : ''}
+    <div class="rpt"><span class="num">팟 ${fmt(x.pot)}</span><b>${esc(x.txt)}</b><small class="num">${i + 1} / ${steps.length}</small></div>${rows}
+    <div class="rpc"><a data-a="rp" data-d="first">⏮</a><a data-a="rp" data-d="-1">◀</a><a data-a="rp" data-d="play" class="pl">${S.rpTimer ? '❚❚ 멈춤' : '▶ 재생'}</a><a data-a="rp" data-d="1">▶</a><a data-a="rp" data-d="last">⏭</a></div></div>`;
+}
 function handHtml() {
   const h = S.hand;
   const top = `<div class="top"><a href="#/history">${ic('back')}</a><div class="sub">핸드 다시 보기</div><span style="width:22px"></span></div>`;
@@ -390,15 +523,18 @@ function handHtml() {
   const nm = {}; h.players.forEach(p => nm[p.seat] = p.name);
   const myId = S.me.user.id;
   const ST = { pre: ['프리플랍', 0, 0], flop: ['플랍', 0, 3], turn: ['턴', 3, 4], river: ['리버', 4, 5] };
-  let body = `<div class="panel"><div class="kv" style="padding-top:0"><span>${esc(h.name)}</span><b class="num">#${h.hand} · ${fmt(h.sb)}/${fmt(h.bb)}${h.ante ? ' (' + fmt(h.ante) + ')' : ''}</b></div>` +
-    h.players.map(p => `<div class="kv" style="align-items:center"><span>${esc(p.name)}${p.seat === h.button ? ' <span class="tag n">D</span>' : ''}${p.uid === myId ? ' <span class="tag o">나</span>' : ''} <i style="font-style:normal" class="num">${fmt(p.start)}</i></span>
+  let body = `<div class="panel"><div class="kv" style="padding-top:0"><span>${esc(h.name)}</span><b class="num">#${h.hand} · ${fmt(h.sb)}/${fmt(h.bb)}${h.ante ? ' (' + fmt(h.ante) + ')' : ''}</b></div>` + rpHtml(h) + '</div><div class="panel" style="margin-top:12px">' +
+    h.players.map(p => `<div class="kv hp" style="align-items:center"><span>${esc(p.name)}${p.seat === h.button ? ' <span class="tag n">D</span>' : ''}${p.uid === myId ? ' <span class="tag o">나</span>' : ''} <i style="font-style:normal" class="num">${fmt(p.start)}</i></span>
       <b style="display:flex;gap:6px;align-items:center"><span class="hh" style="border:0;padding:0"><span class="cs" style="width:auto">${(p.hole || []).map(c => card(c)).join('')}</span></span><span class="num ${p.net > 0 ? 'pos' : p.net < 0 ? 'neg' : ''}">${p.net > 0 ? '+' : ''}${fmt(p.net)}</span></b></div>`).join('') + '</div><div class="replay">';
   for (const k of ['pre', 'flop', 'turn', 'river']) {
     const acts = h.actions.filter(a => a[0] === k), cs = h.board.slice(ST[k][1], ST[k][2]);
     if (!acts.length && !cs.length) continue;
     body += `<h4>${ST[k][0]} ${cs.map(c => card(c)).join('')}</h4>` + acts.map(a => `<div>${esc(nm[a[1]])} <i>${SAY[a[2]]}</i>${a[3] ? ' <b class="num">' + fmt(a[3]) + '</b>' : ''}</div>`).join('');
   }
-  body += `<h4>결과</h4>` + h.winners.map(w => `<div>${w.seats.map(s => esc(nm[s])).join(', ')} <i>${w.hand ? esc(w.hand) + '(으)로' : ''} 팟</i> <b class="num">${fmt(w.amt)}</b> <i>획득</i></div>`).join('') + (h.rake ? `<div><i>레이크 ${fmt(h.rake)}</i></div>` : '') + '</div>';
+  if (h.board2 && h.board2.length) body += `<h4>두 번째 보드 ${h.board2.map(c => card(c)).join('')}</h4>`;
+  body += `<h4>결과</h4>` + h.winners.map(w => `<div>${w.run ? w.run + '차 · ' : ''}${w.seats.map(s => esc(nm[s])).join(', ')} <i>${w.hand ? esc(w.hand) + '(으)로' : ''} 팟</i> <b class="num">${fmt(w.amt)}</b> <i>획득</i></div>`).join('') + (h.rake ? `<div><i>레이크 ${fmt(h.rake)}</i></div>` : '') + '</div>';
+  if (h.seed) body += `<div class="panel vf" style="margin-top:14px"><b>셔플 검증</b><p>해시 <span>${h.commit}</span></p><p>시드 <span>${h.seed}</span></p>
+    <small>핸드를 시작할 때 해시를 먼저 정해 두고, 끝난 뒤 시드를 공개합니다. 시드의 SHA-256 값이 해시와 같으면 카드 순서가 중간에 바뀌지 않았다는 뜻입니다. (파이썬 random.Random(시드).shuffle(정렬된 덱) 으로 같은 순서를 다시 만들 수 있습니다.)</small></div>`;
   return top + body;
 }
 function myHtml() {
@@ -409,7 +545,9 @@ function myHtml() {
   const rest = podium ? rk.slice(3) : rk, off = podium ? 4 : 1;
   return `${barHtml('MY')}<div class="cols"><div>${pcardHtml()}
     <div class="sec"><h3>설정</h3></div><div class="menu">
-      ${sw('four', '4색 카드 (♦ 파랑 · ♣ 초록)')}${sw('bb', '칩을 BB 단위로 표시')}${sw('snd', '내 차례 효과음')}${sw('vib', '내 차례 진동')}
+      ${sw('four', '4색 카드 (♦ 파랑 · ♣ 초록)')}${sw('bb', '칩을 BB 단위로 표시')}${sw('snd', '내 차례 효과음')}${sw('vib', '내 차례 진동')}${sw('rit', '올인 때 두 번 깔기 동의 (링 게임)')}${sw('pop', 'PC: 대회에 등록하면 새 창으로 열기')}
+      <a data-a="presets"><span>금액 버튼 설정</span><small>›</small></a>
+      <a data-a="missions"><span>출석 · 오늘의 미션</span><small>${S.me.bonus ? '받을 보상 있음 ›' : '›'}</small></a>
       <a data-a="nick"><span>닉네임 변경</span><small>${esc(S.me.user.nick)} ›</small></a>
       <a data-a="avatar"><span>아바타 변경</span><small>›</small></a>
       <a data-a="jl"><span>잭랜드 계정 연동</span><small>연동 예정</small></a>
@@ -424,8 +562,8 @@ function myHtml() {
 /* ---------- 시트 ---------- */
 let sheetModal = false;
 const sheetOpen = () => !$('#sheet').hidden;
-function openSheet(html, modal) { sheetModal = !!modal; $('#sheet').innerHTML = html; $('#sheet').hidden = false; $('#dim').hidden = false; }
-function closeSheet() { $('#sheet').hidden = true; $('#dim').hidden = true; $('#sheet').innerHTML = ''; sheetModal = false; }
+function openSheet(html, modal) { const keep = S.tlobby && html.includes('data-a="tourpage"'); S.tlobby = keep; sheetModal = !!modal; $('#sheet').innerHTML = html; $('#sheet').hidden = false; $('#dim').hidden = false; }
+function closeSheet() { S.tlobby = false; $('#sheet').hidden = true; $('#dim').hidden = true; $('#sheet').innerHTML = ''; sheetModal = false; }
 $('#dim').addEventListener('click', () => { if (!sheetModal) closeSheet(); });
 
 /* ---------- 테이블 ---------- */
@@ -440,17 +578,10 @@ const LAY = {
 function onTable(st, evs) {
   const T = S.tables[st.id] || (S.tables[st.id] = {});
   const prevAct = T.st ? T.st.act === T.st.me && T.st.me >= 0 : false;
-  T.st = st; T.at = performance.now();
-  const myTurn = st.me >= 0 && st.act === st.me && !!st.legal;
-  if (myTurn && S.pre && S.pre.table === st.id && S.pre.hand === st.hand) {      // 예약 액션
-    const p = S.pre; S.pre = null;
-    if (p.type === 'cf') { send({ t: 'act', table: st.id, a: st.legal.check ? 'check' : 'fold', hand: st.hand }); return; }
-    if (p.type === 'call' && st.legal.call === p.amt) { send({ t: 'act', table: st.id, a: 'call', hand: st.hand }); return; }
-    if (p.type === 'check' && st.legal.check) { send({ t: 'act', table: st.id, a: 'check', hand: st.hand }); return; }
-    if (p.type === 'any') { send({ t: 'act', table: st.id, a: st.legal.check ? 'check' : 'call', hand: st.hand }); return; }
-  }
-  if (S.pre && S.pre.table === st.id && S.pre.hand !== st.hand) S.pre = null;
-  if (myTurn && !prevAct) { buzz(); if (S.tid !== st.id) toast('다른 테이블에서 내 차례입니다.'); }
+  T.st = st; T.at = performance.now(); T.wall = Date.now() / 1000;
+  // 예약 액션은 서버가 맡아 실행한다(화면을 꺼 두거나 다른 앱에 가 있어도 풀리지 않는다)
+  const myTurn = st.me >= 0 && st.act === st.me && !!st.legal && !st.pre;
+  if (myTurn && !prevAct) { buzz(); if (S.tid !== st.id && !POP) toast('다른 테이블에서 내 차례입니다.'); }
   if (!myTurn && S.tid === st.id) { S.raise = null; }
   if (S.tid === st.id) { tableRender(); for (const e of evs) tableEvent(st, e); }
   else if (cur().name !== 'table') { if (['lobby', 'tours', 'cash'].includes(cur().name) && !sheetOpen() && myTurn !== prevAct) render(); }
@@ -514,8 +645,10 @@ function swRender() {
   const el = $('#t-sw'); if (!el) return;
   const tabs = S.me ? S.me.tables : [];
   el.hidden = tabs.length < 2;
+  // 여러 테이블을 칠 때: 테이블마다 내 패와 차례를 한눈에 보여 준다
   el.innerHTML = tabs.map(tb => { const T = S.tables[tb.id], st = T && T.st; const turn = st && st.me >= 0 && st.act === st.me;
-    return `<a class="${tb.id === S.tid ? 'on' : ''} ${turn && tb.id !== S.tid ? 'turn' : ''}" href="#/table/${tb.id}">${esc(tb.kind === 'tour' ? tb.name : tb.name.replace('NLH ', ''))}${turn ? ' ●' : ''}</a>`; }).join('');
+    const me = st && st.me >= 0 ? st.seats[st.me] : null, cs = me && me.cards && !me.fold ? me.cards.filter(Boolean).map(c => `<u class="${c[1]}">${c[0] === 'T' ? '10' : c[0]}${SUIT[c[1]]}</u>`).join('') : '';
+    return `<a class="${tb.id === S.tid ? 'on' : ''} ${turn && tb.id !== S.tid ? 'turn' : ''}" href="#/table/${tb.id}">${esc(tb.kind === 'tour' ? tb.name : tb.name.replace(/ · .*/, ''))}${cs ? `<span>${cs}</span>` : ''}${turn ? ' ●' : ''}</a>`; }).join('');
 }
 function patch(box, items) {
   // 바뀐 요소만 고친다. 통째로 다시 그리면 칩·카드 애니메이션이 매번 다시 재생돼 화면이 튄다.
@@ -534,10 +667,10 @@ function tableRender() {
   const el = $('#table'), T = S.tables[S.tid];
   if (el.dataset.id !== S.tid) {
     el.dataset.id = S.tid || '';
-    el.innerHTML = `<div class="ttop"><div class="l"><a data-a="tback">${ic('back')}</a></div><div class="nm" id="t-nm">테이블 여는 중…</div><div class="r"><a data-a="addchips" id="t-add" hidden>${ic('plus')}</a><a data-a="tmenu">${ic('menu')}</a></div></div>
-      <div class="tabsw" id="t-sw" hidden></div><div class="hud num" id="t-hud" hidden></div>
-      <div class="tbl" id="t-tbl"><div class="rail"><i></i><i></i><i></i></div><div class="felt"><img class="logo" src="img/logo.svg" alt=""></div><div id="t-dyn"></div><div id="t-fx"></div>
-        <div class="tools"><a data-a="chat">${ic('smile')}</a></div><div class="tools r"><a data-a="bbtoggle" id="t-bb">BB</a></div></div>
+    el.innerHTML = `<div class="ttop"><div class="l"><a data-a="tback">${ic('back')}</a></div><div class="nm" id="t-nm">테이블 여는 중…</div><div class="r"><a data-a="tile" class="pconly" title="테이블 창 정렬">▦</a><a data-a="addchips" id="t-add" hidden>${ic('plus')}</a><a data-a="tmenu">${ic('menu')}</a></div></div>
+      <div class="tabsw" id="t-sw" hidden></div>
+      <div class="tbl" id="t-tbl"><div class="rail"><i></i><i></i><i></i></div><div class="felt"><img class="logo" src="img/logo.svg" alt=""></div><div class="tinfo num" id="t-info"></div><div id="t-dyn"></div><div id="t-fx"></div>
+        <div class="tools"><a data-a="tlobby" class="tx">로비</a><a data-a="chat">${ic('smile')}</a></div><div class="tools r"><a data-a="bbtoggle" id="t-bb">BB</a></div></div>
       <div class="actbar"><div class="in2" id="t-act"></div></div>`;
     S.actKey = '';
     if (window.ResizeObserver) {                 // 화면 회전·창 크기 변경 때만 좌석 위치를 다시 계산
@@ -554,15 +687,17 @@ function tableRender() {
   $('#t-nm').innerHTML = `${esc(st.tour ? st.tour.name : st.name)}<small>${st.tour ? esc(st.name) + ' · ' : ''}${st.hand ? '핸드 #' + fmt(st.hand) : '대기 중'}${st.me < 0 ? ' · 관전' : ''}</small>`;
   $('#t-add').hidden = !(st.kind === 'cash' && st.me >= 0);
   $('#t-bb').style.color = S.set.bb ? 'var(--or)' : '';
-  const hud = $('#t-hud');
-  if (st.tour) {
-    const t = st.tour; hud.hidden = false;
-    hud.innerHTML = `<div><small>레벨 ${t.level}</small><b>${short(st.sb)}/${short(st.bb)}${st.ante ? '<span style="color:var(--mut);font-weight:500"> (' + short(st.ante) + ')</span>' : ''}</b></div>
-      <div><small>다음 ${short(t.next[0])}/${short(t.next[1])}</small><b class="o" data-end="${Date.now() / 1000 + t.left}"></b></div>
-      <div><small>${t.rank ? '순위' : '남은 인원'}</small><b>${t.rank ? t.rank + ' / ' + t.alive : t.alive + ' / ' + t.total}</b></div>
-      <div><small>평균 스택</small><b>${chipsTxt(t.avg, st.bb)}</b></div>`;
-  } else hud.hidden = true;
+  // 대회·테이블 정보는 펠트 위에 글자로만 적는다(자세한 내용은 "로비" 버튼)
   const tnow = performance.now(), left = Math.max(0, (st.left || 0) - (tnow - T.at) / 1000);
+  const wall = T.wall || Date.now() / 1000, gone = Date.now() / 1000 - wall;
+  let info;
+  if (st.tour) {
+    const t = st.tour;
+    info = `<b>${esc(t.name)}</b><span>Lv.${t.level} · ${short(st.sb)}/${short(st.bb)}${st.ante ? ' (' + short(st.ante) + ')' : ''}${t.mult ? ' · 상금 ' + t.mult + '배' : ''}</span>
+      <span>${t.brk != null ? '휴식 중' : `다음 ${short(t.next[0])}/${short(t.next[1])} · <i data-end="${Math.round(wall + t.left)}">${dur(t.left - gone)}</i>`}</span>
+      <span>${t.rank ? '순위 ' + t.rank + ' / ' + t.alive : '남은 인원 ' + t.alive + ' / ' + t.total} · 평균 ${chipsTxt(t.avg, st.bb)}</span>`;
+  } else info = `<b>${GN[st.game] || 'NLH'} ${st.n}인</b><span>${short(st.sb)}/${short(st.bb)}${st.myrit ? ' · 두 번 깔기 동의' : ''}</span>`;
+  const ti = $('#t-info'); if (ti._h !== info) { ti.innerHTML = info; ti._h = info; }
   if (T.hk !== st.hand) { T.hk = st.hand; T.bn = 0; T.bnFrom = 0; T.bnAt = 0; T.dealtAt = 0; S.foldArm = 0; }
   // 새로 깔린 카드만 0.7초 동안 'new'. 그 사이에 다시 그려도 HTML이 같아서 애니메이션이 끊기지 않는다.
   const full = st.rabbit ? st.board.concat(st.rabbit) : st.board;       // 래빗 헌팅으로 공개된 카드는 보드 뒤에 이어 붙인다
@@ -574,14 +709,23 @@ function tableRender() {
   const holeNew = !!T.dealtAt && tnow - T.dealtAt < 700;
   const items = [], put = (k, c, s, h) => items.push({ k, c, s, h });
   const rbc = i => i >= st.board.length ? 'rb ' : '';
-  if (full.length) put('comm', 'comm', '', [0, 1, 2, 3, 4].map(i => !full[i] ? card(null) : boardNew && i >= T.bnFrom ? card(full[i], rbc(i) + 'new', `animation-delay:${(i - T.bnFrom) * 90}ms`) : card(full[i], rbc(i))).join(''));
-  else if (!st.street) put('wait', 'wait', '', st.seats.filter(Boolean).length < 2 ? '상대를 기다리는 중…' : '곧 다음 핸드가 시작됩니다');
-  if (st.canrabbit) put('rbb', 'rbb', `top:calc(42% + ${Math.round(g.sw * 0.55 * 0.7 + 12)}px)`, '<a data-a="rabbit">🐇 래빗 헌팅</a>');
-  if (st.pot > 0) put('pot', 'pot', `top:calc(42% + ${Math.round(g.sw * 0.55 * 0.7 + 10)}px)`, `<span><i class="chipi"></i>팟<b class="num">${chipsTxt(st.pot, st.bb)}</b></span>`);
+  const cw = g.sw * 0.55, two = !!st.board2, by = two ? 35 : 42;      // 두 번 깔면 보드를 조금 올리고 아래에 한 줄 더
+  if (full.length) put('comm', 'comm', two ? 'top:35%' : '', [0, 1, 2, 3, 4].map(i => !full[i] ? card(null) : boardNew && i >= T.bnFrom ? card(full[i], rbc(i) + 'new', `animation-delay:${(i - T.bnFrom) * 90}ms`) : card(full[i], rbc(i))).join(''));
+  else if (!st.street) {
+    const t = st.tour;
+    put('wait', 'wait', '', t && t.brk != null ? `휴식 중 <b class="num" data-end="${Math.round(wall + t.brk)}">${dur(t.brk - gone)}</b>` + (t.addon ? `<br><a class="adb" data-a="addon" data-id="${t.id}">애드온 받기 · 칩 +${fmt(t.addon.chips)} (${buyinHtml(t.addon.buyin)})</a>` : '')
+      : st.seats.filter(Boolean).length < 2 ? '상대를 기다리는 중…' : '곧 다음 핸드가 시작됩니다');
+  }
+  if (two) put('comm2', 'comm c2', `top:calc(35% + ${Math.round(cw * 1.4 + 6)}px)`, st.board2.map((c, i) => card(c, i < st.board.length && c === st.board[i] ? 'dim' : 'new', `animation-delay:${i * 70}ms`)).join(''));
+  const under = `top:calc(${by}% + ${Math.round(cw * (two ? 2.1 : 0.7) + (two ? 16 : 10))}px)`;
+  if (st.canrabbit) put('rbb', 'rbb', under, '<a data-a="rabbit">🐇 래빗 헌팅</a>');
+  if (st.pot > 0) put('pot', 'pot', under, `<span><i class="chipi"></i>팟<b class="num">${chipsTxt(st.pot, st.bb)}</b></span>${st.rit && !two ? '<em>두 번 깔기</em>' : ''}`);
   if (st.street === 'show' && st.winners.length) {
-    const w = st.winners[0], names = w.seats.map(i => st.seats[i] ? st.seats[i].name : '').join(', ');
-    const amt = st.winners.reduce((a, x) => a + (x.seats.some(s => w.seats.includes(s)) ? x.amt / x.seats.length : 0), 0);
-    put('banner', 'banner', '', `${esc(names)} ${w.hand ? '· ' + esc(w.hand) : ''} <span class="num">+${fmt(amt)}</span>`);
+    const line = w => { const names = w.seats.map(i => st.seats[i] ? st.seats[i].name : '').join(', ');
+      const amt = st.winners.reduce((a, x) => a + (x.run === w.run && x.seats.some(s => w.seats.includes(s)) ? x.amt / x.seats.length : 0), 0);
+      return `${w.run ? w.run + '차 ' : ''}${esc(names)} ${w.hand ? '· ' + esc(w.hand) : ''} <span class="num">+${fmt(amt)}</span>`; };
+    const w2 = st.winners.find(x => x.run === 2);
+    put('banner', 'banner' + (w2 ? ' two' : ''), '', line(st.winners[0]) + (w2 ? '<br>' + line(w2) : ''));
   }
   const timers = [];
   st.seats.forEach((s, i) => {
@@ -595,14 +739,17 @@ function tableRender() {
     else if (s.out || s.away) say = '<span class="say s-out">자리비움</span>';
     else if (s.last && s.in) say = `<span class="say s-${s.last}">${SAY[s.last]}</span>`;
     const stack = s.allin && s.stack === 0 && s.in ? '올인' : chipsTxt(s.stack, st.bb);
+    const eq = s.eq != null ? `<span class="eq num">${s.eq}%</span>` : '';
+    const tg = st.tags && st.tags[i] ? `<i class="tg" style="background:${TAGC[st.tags[i]] || '#9ca3af'}"></i>` : '';
+    const c4 = s.cards && s.cards.length > 2 ? ' c4' : '';
     if (isMe) {
       const cs = s.cards ? s.cards.map((c, k) => card(c, holeNew ? 'new' : '', holeNew ? `animation-delay:${k * 120}ms` : '')).join('') : '';
-      put('s' + i, cls, pos, `${say}<div class="hc">${cs}</div><div class="pl" data-a="hud" data-seat="${i}"><small><span>${esc(s.name)}</span><i id="t-sec" class="num"></i></small><b class="num">${stack}</b>${acting ? `<span class="bar ${st.bank ? 'bank' : ''}"></span>` : ''}</div>
+      put('s' + i, cls, pos, `${say}${eq}<div class="hc${c4}">${cs}</div><div class="pl" data-a="hud" data-seat="${i}"><small><span>${esc(s.name)}</span><i id="t-sec" class="num"></i></small><b class="num">${stack}</b>${acting ? `<span class="bar ${st.bank ? 'bank' : ''}"></span>` : ''}</div>
         ${st.myhand && !s.fold ? `<span class="hn">${esc(st.myhand)}</span>` : ''}`);
     } else {
       const hidden = s.cards && s.cards[0] === '';
-      const open = s.cards && !hidden ? `<div class="open">${s.cards.map(c => card(c)).join('')}</div>` : '';
-      put('s' + i, cls, pos, `${say}${open}<div class="avw" data-a="hud" data-seat="${i}">${av(s.name, s.av)}${acting ? `<span class="ring ${st.bank ? 'bank' : ''}"></span>` : ''}${hidden ? `<div class="mini">${card('')}${card('')}</div>` : ''}${s.bot ? '<span class="ai">AI</span>' : ''}</div><div class="pl" data-a="hud" data-seat="${i}"><small>${esc(s.name)}</small><b class="num">${stack}</b></div>
+      const open = s.cards && !hidden ? `<div class="open${c4}">${s.cards.map(c => card(c)).join('')}</div>` : '';
+      put('s' + i, cls, pos, `${say}${open}${eq}<div class="avw" data-a="hud" data-seat="${i}">${av(s.name, s.av)}${acting ? `<span class="ring ${st.bank ? 'bank' : ''}"></span>` : ''}${hidden ? `<div class="mini">${s.cards.map(() => card('')).join('')}</div>` : ''}${s.bot ? '<span class="ai">AI</span>' : ''}${tg}</div><div class="pl" data-a="hud" data-seat="${i}"><small>${esc(s.name)}</small><b class="num">${stack}</b></div>
         ${s.hname && st.street === 'show' ? `<span class="hn">${esc(s.hname)}</span>` : ''}`);
     }
     if (acting) timers.push('s' + i);
@@ -640,33 +787,89 @@ function hudHtml(d) {
   return `<div class="hudh">${av(d.name, d.av)}<div><b>${esc(d.name)}</b><small>${d.bot ? '<span class="tag n">AI</span>' : tierIc(d.tier) + esc(d.tier || '')} · 스택 <span class="num">${fmt(d.stack)}</span></small></div><span class="hn2 num">${fmt(d.hands)}<small>핸드</small></span></div>
     <div class="hudg">${it('VPIP', v(d.vpip), '참여율')}${it('PFR', v(d.pfr), '프리플랍 레이즈')}${it('3BET', v(d.tb), '3벳')}${it('AF', v(d.af, ''), '공격성')}
       ${it('WTSD', v(d.wtsd), '쇼다운 진출')}${it('W$SD', v(d.wsd), '쇼다운 승률')}${it('WIN', v(d.win), '핸드 승률')}${it('성향', d.hands < 20 || d.vpip == null ? '–' : (d.vpip >= 35 ? '루즈' : d.vpip <= 18 ? '타이트' : '보통') + (d.af != null && d.af >= 2 ? '·공격' : d.af != null && d.af < 1 ? '·수비' : ''), '플레이 스타일')}</div>
-    ${d.hands < 20 ? '<p>아직 핸드 수가 적어 수치가 정확하지 않습니다.</p>' : ''}`;
+    ${d.hands < 20 ? '<p>아직 핸드 수가 적어 수치가 정확하지 않습니다.</p>' : ''}
+    ${d.note ? `<div class="sec" style="margin-top:14px"><h3>내 메모</h3><span>나만 볼 수 있습니다</span></div>
+      <div class="tgs">${TAGC.map((c, i) => `<a data-a="ntag" data-t="${i}" class="${i === d.note.tag ? 'on' : ''}"><i style="background:${c || 'transparent'}"></i>${TAGN[i]}</a>`).join('')}</div>
+      <textarea class="in memo" id="memo" maxlength="200" placeholder="이 상대에 대한 메모 (200자)">${esc(d.note.memo)}</textarea>
+      <a class="btn p" data-a="nsave">메모 저장</a>` : ''}`;
+}
+function tlobbyHtml(st) {
+  // 테이블의 "로비" 버튼: 대회(또는 테이블)의 자세한 정보
+  const me = st.me >= 0 ? st.seats[st.me] : null, kv = (k, v) => `<div class="kv"><span>${k}</span><b class="num">${v}</b></div>`;
+  if (!st.tour) {
+    const c = S.lobby && S.lobby.cash.find(x => (x.game || 'nlh') === (st.game || 'nlh') && x.n === st.n && x.bb === st.bb);
+    return `<h3>${esc(st.name)}</h3><p>${{ nlh: '노리밋 홀덤', plo: '팟 리밋 오마하 · 손패 2장 + 보드 3장', aof: '올인 아니면 폴드 · 바이인 10BB 고정' }[st.game] || ''}</p>
+      <div style="margin-top:10px">${kv('블라인드', fmt(st.sb) + ' / ' + fmt(st.bb))}${c ? kv('바이인', fmt(c.min) + (c.max > c.min ? ' – ' + fmt(c.max) : '')) : ''}${kv('레이크', '5% (최대 3BB, 플랍을 본 팟만)')}
+      ${kv('핸드', st.hand ? '#' + fmt(st.hand) : '대기 중')}${me ? kv('내 스택', fmt(me.stack) + ' (' + Math.round(me.stack / st.bb * 10) / 10 + 'BB)') : ''}
+      ${kv('두 번 깔기', st.myrit ? '동의함' : '동의 안 함')}${st.commit ? kv('셔플 해시', '<span style="font-size:11px;font-weight:500">' + st.commit + '…</span>') : ''}</div>
+      <div class="sec" style="margin-top:14px"><h3>플레이어</h3><span>${st.seats.filter(Boolean).length} / ${st.n}</span></div>
+      ${st.seats.map((s, i) => s ? `<div class="kv"><span>${esc(s.name)}${s.bot ? ' <span class="tag n">AI</span>' : ''}${i === st.me ? ' <span class="tag o">나</span>' : ''}</span><b class="num">${fmt(s.stack)}</b></div>` : '').join('')}
+      <p>셔플 해시는 이번 핸드의 카드 순서를 미리 고정해 둔 값입니다. 핸드가 끝나면 기록 화면에서 시드를 확인해 대조할 수 있습니다.</p>`;
+  }
+  const t = st.tour, d = S.tour && S.tour.id === t.id ? S.tour : null, gone = Date.now() / 1000 - ((S.tables[st.id] || {}).wall || Date.now() / 1000);
+  let h = `<h3>${esc(t.name)}</h3><p>${esc(st.name)} · 핸드 #${fmt(st.hand)}</p>
+    <div class="stats num" style="margin-top:12px"><div><b>${t.rank || '-'}<small style="display:inline"> / ${t.alive}</small></b><small>내 순위</small></div><div><b>Lv.${t.level}</b><small>레벨</small></div>
+      <div><b ${t.brk != null ? '' : `data-end="${Math.round(Date.now() / 1000 - gone + t.left)}"`}>${t.brk != null ? '휴식' : dur(t.left - gone)}</b><small>다음 레벨까지</small></div><div><b>${short(t.pool)}</b><small>총 상금</small></div></div>
+    <div style="margin-top:6px">${kv('블라인드', fmt(st.sb) + ' / ' + fmt(st.bb) + (st.ante ? ' (앤티 ' + fmt(st.ante) + ')' : ''))}${kv('다음 블라인드', fmt(t.next[0]) + ' / ' + fmt(t.next[1]) + (t.next[2] ? ' (앤티 ' + fmt(t.next[2]) + ')' : ''))}
+    ${kv('남은 인원', t.alive + ' / ' + t.total)}${kv('평균 스택', fmt(t.avg) + ' (' + Math.round(t.avg / st.bb * 10) / 10 + 'BB)')}${me ? kv('내 스택', fmt(me.stack) + ' (' + Math.round(me.stack / st.bb * 10) / 10 + 'BB)') : ''}
+    ${kv('입상', t.paid + '명' + (t.late ? ' (예상 · 레이트 레지 중)' : ''))}${t.mult ? kv('픽앤고 배수', t.mult + '배') : ''}</div>`;
+  if (d) {
+    h += `<div class="sec" style="margin-top:14px"><h3>상금</h3><span>${d.final ? '확정' : '예상'}</span></div>` + d.prizes.slice(0, 6).map((p, i) => kv((i + 1) + '위', fmt(p))).join('') +
+      `<div class="sec" style="margin-top:14px"><h3>칩 순위</h3><span>상위 8명</span></div>` + d.players.filter(p => p.alive).slice(0, 8).map((p, i) => `<div class="kv"><span>${i + 1}. ${esc(p.name)}${p.bot ? ' <span class="tag n">AI</span>' : ''}</span><b class="num">${fmt(p.stack)}</b></div>`).join('');
+  } else h += '<div class="empty" style="padding:14px 0">상금과 순위를 불러오는 중…</div>';
+  return h + `<div style="height:14px"></div>${t.addon ? `<a class="btn p" data-a="addon" data-id="${t.id}">애드온 받기 · 칩 +${fmt(t.addon.chips)}</a><div style="height:8px"></div>` : ''}<a class="btn s" data-a="tourpage" data-id="${t.id}">대회 페이지 전체 보기</a>`;
+}
+// 금액 버튼(프리셋) 설정. 링 게임과 토너먼트를 따로 둔다. u: 프리플랍 단위(x = 현재 베팅의 배수, bb = BB)
+const PS_DEF = { cash: { u: 'x', pre: [2.5, 3, 4], post: [33, 50, 67] }, tour: { u: 'x', pre: [2.2, 2.5, 3], post: [33, 50, 67] } };
+const psOf = k => Object.assign({}, PS_DEF[k], (S.set.ps || {})[k]);
+function presetSheet(k) {
+  k = S.psK = k || S.psK || 'cash'; const p = S.psEdit && S.psEdit.k === k ? S.psEdit : (S.psEdit = Object.assign({ k }, psOf(k)));
+  const inp = (g, i) => `<input class="in psi num" inputmode="decimal" data-g="${g}" data-i="${i}" value="${p[g][i]}">`;
+  openSheet(`<h3>금액 버튼 설정</h3><p>베팅할 때 뜨는 금액 버튼을 내 스타일에 맞게 바꿉니다. 링 게임과 토너먼트를 따로 저장합니다.</p>
+    <div class="chips" style="margin-top:12px"><a class="chip ${k === 'cash' ? 'on' : ''}" data-a="pstab" data-k="cash">링 게임</a><a class="chip ${k === 'tour' ? 'on' : ''}" data-a="pstab" data-k="tour">토너먼트 · 싯앤고</a></div>
+    <div class="sec" style="margin-top:14px"><h3>프리플랍</h3><span><a class="chip sm ${p.u === 'x' ? 'on' : ''}" data-a="psunit" data-u="x">배수(x)</a> <a class="chip sm ${p.u === 'bb' ? 'on' : ''}" data-a="psunit" data-u="bb">BB</a></span></div>
+    <div class="psr">${inp('pre', 0)}${inp('pre', 1)}${inp('pre', 2)}</div>
+    <p>${p.u === 'x' ? '배수: 지금 걸린 가장 큰 베팅의 몇 배로 올릴지 (2.5 → 2.5배)' : 'BB: 아무도 올리지 않았을 때 몇 BB 로 열지 (2.5 → 2.5BB). 누가 올린 뒤에는 그 베팅의 배수로 계산합니다.'}</p>
+    <div class="sec" style="margin-top:14px"><h3>플랍 이후</h3><span>팟의 %</span></div>
+    <div class="psr">${inp('post', 0)}${inp('post', 1)}${inp('post', 2)}</div>
+    <p>팟 버튼과 올인 버튼은 항상 함께 나옵니다.</p><div style="height:14px"></div>
+    <a class="btn p" data-a="pssave">저장</a><div style="height:8px"></div><a class="btn s" data-a="psreset">기본값으로</a>`);
+}
+function psRead() {
+  const p = S.psEdit; if (!p) return;
+  document.querySelectorAll('.psi').forEach(e => { const v = parseFloat(e.value); if (v > 0) p[e.dataset.g][+e.dataset.i] = Math.min(e.dataset.g === 'post' ? 500 : 100, Math.round(v * 100) / 100); });
 }
 function presets(st) {
   const L = st.legal, s = st.seats[st.me], maxBet = Math.max(...st.seats.map(x => x ? x.bet : 0));
   const clamp = v => Math.max(L.min, Math.min(L.max, Math.round(v)));
   const potTo = f => clamp(s.bet + L.call + f * (st.pot + L.call));
-  const arr = st.street === 'pre' ? [['2.5x', clamp(maxBet * 2.5)], ['3x', clamp(maxBet * 3)], ['4x', clamp(maxBet * 4)], ['팟', potTo(1)]]
-    : [['1/3', potTo(1 / 3)], ['1/2', potTo(0.5)], ['2/3', potTo(2 / 3)], ['팟', potTo(1)]];
-  arr.push(['올인', L.max]);
+  const p = psOf(st.kind === 'cash' ? 'cash' : 'tour'), opened = maxBet > st.bb;
+  const arr = st.street === 'pre' ? p.pre.map(v => p.u === 'bb' && !opened ? [v + 'BB', clamp(st.bb * v)] : [v + 'x', clamp(maxBet * v)])
+    : p.post.map(v => [v + '%', potTo(v / 100)]);
+  arr.push(['팟', potTo(1)]);
+  if (!L.cap) arr.push(['올인', L.max]);
   return arr;
 }
 function actRender(st, left) {
-  // 액션바는 어떤 상태든 [윗줄 + 아랫줄] 두 줄로 높이가 같다 → 테이블 크기가 흔들리지 않는다.
+  // 액션바는 어떤 상태든 높이가 같다 → 테이블 크기가 흔들리지 않는다. 안내 문구 없이 버튼만 둔다.
   const el = $('#t-act'); if (!el) return;
   const me = st.me, s = me >= 0 ? st.seats[me] : null, L = st.legal;
-  const myTurn = !!(s && st.act === me && L);
-  const key = JSON.stringify([st.id, st.hand, st.street, me, myTurn, L, S.raise, s && [s.out, s.away, s.in, s.fold, s.allin, s.stack === 0], S.pre, S.foldArm === st.hand, st.pot, S.set.bb]);
+  const myTurn = !!(s && st.act === me && L && !st.pre);
+  const key = JSON.stringify([st.id, st.hand, st.street, me, myTurn, L, S.raise, s && [s.out, s.away, s.in, s.fold, s.allin, s.stack === 0], st.pre, S.foldArm === st.hand, st.pot, S.set.bb, S.set.ps]);
   if (key === S.actKey) return;
   if (myTurn && document.activeElement && document.activeElement.id === 't-rin') return;      // 금액을 직접 입력하는 중에는 다시 그리지 않는다
   S.actKey = key;
   const A = (cls, a, label, sub, extra = '') => `<a class="${cls}" data-a="${a}" ${extra}>${label}${sub ? `<small class="num">${sub}</small>` : ''}</a>`;
-  const note = t => `<div class="note">${t}</div>`;
+  const gap = '<div class="pre"></div>';
+  const foldBtn = () => A('f', 'fold', S.foldArm === st.hand ? '한 번 더' : '폴드', S.foldArm === st.hand ? '체크 가능' : '');
   let h = '';
-  if (!s) h = note('관전 중입니다') + `<div class="acts">${A('g', 'tback', '로비로')}</div>`;
-  else if (s.out || (st.kind === 'tour' && s.away)) h = note(`자리비움 상태입니다${st.kind === 'cash' && s.stack === 0 ? ' · 칩이 없습니다' : ''}`) + `<div class="acts">${st.kind === 'cash' && s.stack === 0 ? A('r', 'addchips', '칩 채우기') : A('r', 'back', '게임에 복귀')}${st.kind === 'cash' ? A('g', 'leave', '나가기', '', `data-id="${st.id}"`) : ''}</div>`;
-  else if (myTurn) {
-    const anyBet = st.seats.some(x => x && x.bet > 0), rl = anyBet ? '레이즈' : '벳';
+  if (!s) h = '';
+  else if (s.out || (st.kind === 'tour' && s.away)) h = gap + `<div class="acts">${st.kind === 'cash' && s.stack === 0 ? A('r', 'addchips', '칩 채우기') : A('r', 'back', '게임에 복귀')}</div>`;
+  else if (myTurn && L.aof) {
+    // 올인 아니면 폴드
+    h = gap + `<div class="acts">${foldBtn()}${L.check ? A('c', 'check', '체크') : ''}${A('r', 'allin', '올인', chipsTxt(L.raise ? L.max : L.call, st.bb))}</div>`;
+  } else if (myTurn) {
+    const anyBet = st.seats.some(x => x && x.bet > 0), rl = anyBet ? '레이즈' : '벳', top = L.cap ? '팟' : '올인';
     const ps = L.raise ? presets(st) : [];
     const open = !!(S.raise && S.raise.open), sel = S.raise ? S.raise.amt : 0;
     // 금액 버튼: 위에는 크기(1/2 팟 등), 아래에는 실제로 나가는 금액
@@ -676,24 +879,19 @@ function actRender(st, left) {
       h = chips('fl') + `<div class="rzs"><a class="pm" data-a="rstep" data-d="-1">−</a>
         <input type="range" id="t-range" min="${L.min}" max="${L.max}" step="${step}" value="${a}" style="--p:${L.max > L.min ? (a - L.min) / (L.max - L.min) * 100 : 100}%"><a class="pm" data-a="rstep" data-d="1">+</a></div>
         <div class="acts">${A('x', 'rcancel', '취소')}<label class="rin"><input id="t-rin" class="num" inputmode="${bbOn(st) ? 'decimal' : 'numeric'}" autocomplete="off" maxlength="12" value="${rinVal(st, a)}"><small class="num" id="t-rgo">${rsub(st, a)}</small></label>
-        <a class="r" data-a="rgo"><span id="t-rlab">${a >= L.max ? '올인' : rl}</span><small class="num" id="t-ramt">${chipsTxt(a, st.bb)}</small></a></div>`;
+        <a class="r" data-a="rgo"><span id="t-rlab">${a >= L.max ? top : rl}</span><small class="num" id="t-ramt">${chipsTxt(a, st.bb)}</small></a></div>`;
     } else {
-      h = (ps.length ? chips('') : note(L.check ? '체크하거나 폴드할 수 있습니다' : '콜하거나 폴드할 수 있습니다')) +
-        `<div class="acts">${A('f', 'fold', S.foldArm === st.hand ? '한 번 더' : '폴드', S.foldArm === st.hand ? '체크 가능' : '')}` +
+      h = (ps.length ? chips('') : gap) +
+        `<div class="acts">${foldBtn()}` +
         (L.check ? A('c', 'check', '체크') : A('c', 'call', L.call >= s.stack ? '올인 콜' : '콜', chipsTxt(L.call, st.bb))) +
-        (L.raise ? (sel ? A('r', 'rgo', sel >= L.max ? '올인' : rl, chipsTxt(sel, st.bb)) : A('r', 'ropen', rl, '금액 조절')) : '') + '</div>';
+        (L.raise ? (sel ? A('r', 'rgo', sel >= L.max ? top : rl, chipsTxt(sel, st.bb)) : A('r', 'ropen', rl, '금액 조절')) : '') + '</div>';
     }
-  } else if (s.in && !s.fold && !s.allin && st.street && st.street !== 'show') {
-    // 예약 액션: 내 차례가 오면 자동으로 실행된다
+  } else if (s.in && !s.fold && !s.allin && st.street && st.street !== 'show' && st.game !== 'aof') {
+    // 예약 액션: 서버에 맡겨 두면 내 차례가 왔을 때 바로 실행된다
     const maxBet = Math.max(...st.seats.map(x => x ? x.bet : 0)), call = Math.min(s.stack, maxBet - s.bet);
-    const p = S.pre && S.pre.table === st.id && S.pre.hand === st.hand ? S.pre : null;
-    const T = (type, label, extra = '') => A('t' + (p && p.type === type ? ' on' : ''), 'pre', label, '', `data-type="${type}" ${extra}`);
-    h = note('상대 차례입니다 · 미리 골라 둘 수 있습니다') + `<div class="acts">${T('cf', call > 0 ? '폴드' : '체크/폴드')}` +
+    const T = (type, label, extra = '') => A('t' + (st.pre === type ? ' on' : ''), 'pre', label, '', `data-type="${type}" ${extra}`);
+    h = gap + `<div class="acts">${T('cf', call > 0 ? '폴드' : '체크/폴드')}` +
       (call > 0 ? T('call', '콜 ' + chipsTxt(call, st.bb), `data-amt="${call}"`) : T('check', '체크')) + T('any', '콜 애니') + '</div>';
-  } else {
-    const n = st.seats.filter(Boolean).length;
-    const msg = s.allin && s.in && st.street !== 'show' ? '올인 — 결과를 기다리는 중' : st.street === 'show' ? '핸드 종료' : s.in && s.fold ? '폴드했습니다 · 다음 핸드를 기다리는 중' : !st.street ? (n < 2 ? '상대를 기다리는 중…' : '곧 시작합니다') : '다음 핸드부터 참여합니다';
-    h = note(msg) + `<div class="acts">${A('g', 'sitout', '자리비움')}${st.kind === 'cash' ? A('g', 'addchips', '칩 추가') + A('g', 'leave', '나가기', '', `data-id="${st.id}"`) : A('g', 'tourpage', '대회 정보', '', `data-id="${st.tour ? st.tour.id : ''}"`)}</div>`;
   }
   el.className = 'in2' + (S.raise && S.raise.open && myTurn ? ' rzmode' : '');
   el.innerHTML = h;
@@ -702,7 +900,7 @@ function actRender(st, left) {
 const bbOn = st => !!(S.set.bb && st.bb);
 const rinVal = (st, v) => bbOn(st) ? String(Math.round(v / st.bb * 100) / 100) : String(v);
 const rinParse = (st, t) => bbOn(st) ? Math.round((parseFloat(t.replace(/[^\d.]/g, '')) || 0) * st.bb) : +t.replace(/\D/g, '');
-function rsub(st, a) { const s = st.seats[st.me], L = st.legal, u = bbOn(st) ? 'BB · ' : ''; if (a >= L.max) return u + '올인'; const base = st.pot + L.call; return base > 0 ? u + '팟 ' + Math.round((a - s.bet - L.call) / base * 100) + '%' : (Math.round(a / st.bb * 10) / 10) + 'BB'; }
+function rsub(st, a) { const s = st.seats[st.me], L = st.legal, u = bbOn(st) ? 'BB · ' : ''; if (a >= L.max) return u + (L.cap ? '팟' : '올인'); const base = st.pot + L.call; return base > 0 ? u + '팟 ' + Math.round((a - s.bet - L.call) / base * 100) + '%' : (Math.round(a / st.bb * 10) / 10) + 'BB'; }
 function setRaise(v, typing) {
   // typing: 숫자를 직접 치는 중 — 입력칸은 건드리지 않고(최소 금액 보정은 입력이 끝난 뒤) 나머지만 맞춘다
   const T = S.tables[S.tid]; if (!T || !T.st.legal || !S.raise) return;
@@ -711,7 +909,7 @@ function setRaise(v, typing) {
   const r = $('#t-range'); if (r) { r.value = sv; r.style.setProperty('--p', (L.max > L.min ? (sv - L.min) / (L.max - L.min) * 100 : 100) + '%'); }
   const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
   const inp = $('#t-rin'); if (inp && !typing) inp.value = rinVal(T.st, v);
-  set('#t-ramt', chipsTxt(sv, T.st.bb)); set('#t-rgo', rsub(T.st, sv)); set('#t-rlab', sv >= L.max ? '올인' : (T.st.seats.some(x => x && x.bet > 0) ? '레이즈' : '벳'));
+  set('#t-ramt', chipsTxt(sv, T.st.bb)); set('#t-rgo', rsub(T.st, sv)); set('#t-rlab', sv >= L.max ? (L.cap ? '팟' : '올인') : (T.st.seats.some(x => x && x.bet > 0) ? '레이즈' : '벳'));
   S.actKey = '';
 }
 document.addEventListener('change', e => { if (e.target.id === 't-rin' && S.tables[S.tid]) setRaise(rinParse(S.tables[S.tid].st, e.target.value)); });
@@ -730,24 +928,63 @@ const ACT = {
   logout() { logout(); },
   reconnect() { S.replaced = false; closeSheet(); connect(); },
   shop: shopSheet,
-  async bonus() { const d = await api('/api/bonus', {}); toast(d.msg || '', !d.ok); closeSheet(); },
-  filter(d) { S.tourFilter = d.f; if (cur().name !== 'tours') go('tours'); else render(); },
+  async bonus() { const d = await api('/api/bonus', {}); toast(d.msg || '', !d.ok); missionSheet(); },
+  missions() { missionSheet(); },
+  async mclaim(d) { const r = await api('/api/mission', { key: d.key }); toast(r.ok ? '미션 보상을 받았습니다.' : (r.msg || '실패했습니다.'), !r.ok); missionSheet(); },
+  filter(d) { S.tourFilter = d.f; localStorage.setItem('jp_tf', d.f); if (cur().name !== 'tours') go('tours'); else render(); },
+  tkgo() { ACT.filter({ f: 'tk' }); },
+  fav(d) {
+    const i = S.favs.indexOf(d.tpl); if (i >= 0) S.favs.splice(i, 1); else S.favs.push(d.tpl);
+    localStorage.setItem('jp_fav', JSON.stringify(S.favs)); toast(i >= 0 ? '관심 대회에서 뺐습니다.' : '관심 대회로 등록했습니다. 시작 5분 전에 알려 드립니다.'); render();
+  },
   ttab(d) { S.tourTab = d.tab; render(); },
-  reg(d) { closeSheet(); send({ t: 'tour_reg', id: d.id }); },
+  reg(d) {
+    closeSheet(); if (!send({ t: 'tour_reg', id: d.id })) return;
+    // PC: 등록하면 그 대회 전용 창을 띄운다(대회가 시작되면 그 창이 테이블로 바뀐다)
+    if (isPC() && !POP && S.set.pop && !winOpen(d.id) && !openWin('tour/' + d.id, d.id)) toast('팝업이 차단되어 이 창에서 진행합니다. 주소창의 팝업 허용을 눌러 주세요.');
+  },
+  addon(d) { send({ t: 'tour_addon', id: d.id }); if (S.tlobby) closeSheet(); },
+  tile() { closeSheet(); tile(); },
+  popout() { const id = S.tid; closeSheet(); if (openWin('table/' + id, id)) go('lobby'); else toast('팝업이 차단되었습니다. 주소창의 팝업 허용을 눌러 주세요.', true); },
+  tlobby() {
+    const T = S.tables[S.tid], st = T && T.st; if (!st) return;
+    S.tlobby = true; if (st.tour) send({ t: 'tour_info', id: st.tour.id });
+    openSheet(tlobbyHtml(st));
+  },
+  presets() { S.psEdit = null; presetSheet(); },
+  pstab(d) { psRead(); S.psEdit = null; presetSheet(d.k); },
+  psunit(d) { psRead(); S.psEdit.u = d.u; presetSheet(); },
+  pssave() {
+    psRead(); const p = S.psEdit; S.set.ps = Object.assign({}, S.set.ps, { [p.k]: { u: p.u, pre: p.pre, post: p.post } }); saveSet();
+    S.psEdit = null; closeSheet(); toast('금액 버튼을 저장했습니다.'); S.actKey = ''; if (cur().name === 'table') tableRender();
+  },
+  psreset() { const k = S.psK; if (S.set.ps) delete S.set.ps[k]; saveSet(); S.psEdit = null; presetSheet(k); S.actKey = ''; },
+  ntag(d, el) { if (!S.note) return; S.note.tag = +d.t; document.querySelectorAll('.tgs a').forEach(e => e.classList.toggle('on', e === el)); },
+  nsave() { if (!S.note) return; send({ t: 'note', table: S.tid, seat: S.note.seat, tag: S.note.tag, memo: $('#memo') ? $('#memo').value : '' }); closeSheet(); toast('메모를 저장했습니다.'); },
+  allin() { act('allin'); },
+  rp(d) {
+    // 핸드 다시 보기: 한 단계씩 넘기거나 자동 재생
+    const n = S.hand ? rpSteps(S.hand).length : 0, stop = () => { clearInterval(S.rpTimer); S.rpTimer = 0; };
+    if (d.d === 'play') {
+      if (S.rpTimer) stop();
+      else { if (S.rp >= n - 1) S.rp = 0; S.rpTimer = setInterval(() => { if (cur().name !== 'hand' || S.rp >= n - 1) stop(); else S.rp++; if (cur().name === 'hand') render(); }, 1100); }
+    } else { stop(); S.rp = d.d === 'first' ? 0 : d.d === 'last' ? n - 1 : Math.max(0, Math.min(n - 1, S.rp + (+d.d))); }
+    render();
+  },
   unreg(d) { send({ t: 'tour_unreg', id: d.id }); },
   tourpage(d) { closeSheet(); if (d.id) go('tour/' + d.id); },
-  tolobby() { closeSheet(); go('lobby'); },
-  cashn(d) { S.cashN = +d.n; render(); },
+  tolobby() { closeSheet(); if (POP) window.close(); else go('lobby'); },
+  cashn(d) { S.cashK = d.k; render(); },
   buyin(d) { buyinSheet(d.id); },
   buyauto() { S.buy.auto = !S.buy.auto; $('#buysw').classList.toggle('on', S.buy.auto); },
-  sit() { const b = S.buy; send({ t: 'cash_join', stake: b.id, n: b.n, buyin: b.amt, auto: b.auto }); },
+  sit() { const b = S.buy; send({ t: 'cash_join', stake: b.id, n: b.n, game: b.game, buyin: b.amt, auto: b.auto, rid: RID }); },
   rebuy() { const b = S.buy; if (send({ t: 'rebuy', table: b.table, amt: b.amt })) closeSheet(); },
   quick() {
-    const chip = S.me.wallet.chip, rows = S.lobby.cash.filter(c => c.n === 8);
+    const chip = S.me.wallet.chip, rows = S.lobby.cash.filter(c => c.n === 8 && (c.game || 'nlh') === 'nlh');
     const ok = rows.filter(c => c.min * 4 <= chip).pop() || rows.find(c => c.min <= chip) || rows[0];
-    S.cashN = 8; buyinSheet(ok.id);
+    S.cashK = 'nlh-8'; buyinSheet(ok.id);
   },
-  tback() { go(history.length > 1 && document.referrer === '' ? 'lobby' : 'lobby'); },
+  tback() { if (POP) window.close(); else go('lobby'); },
   tmenu() {
     const T = S.tables[S.tid], st = T && T.st; if (!st) return;
     const s = st.me >= 0 ? st.seats[st.me] : null;
@@ -756,16 +993,23 @@ const ACT = {
       ${s ? `<a data-a="${s.out || s.away ? 'back' : 'sitout'}"><span>${s.out || s.away ? '게임에 복귀' : '자리비움'}</span><small>${s.out || s.away ? '' : '다음 핸드부터'}</small></a>` : ''}
       ${s && st.kind === 'cash' ? '<a data-a="addchips"><span>칩 추가</span><small>›</small></a>' : ''}
       ${st.tour ? `<a data-a="tourpage" data-id="${st.tour.id}"><span>대회 정보 · 순위</span><small>›</small></a>` : ''}
+      ${st.kind === 'cash' && st.game !== 'aof' ? sw('rit', '올인 때 두 번 깔기(런 잇 트와이스) 동의') : ''}
+      <a data-a="presets"><span>금액 버튼 설정</span><small>›</small></a>
       ${sw('four', '4색 카드')}${sw('bb', 'BB 단위 표시')}${sw('snd', '효과음')}
-      <a href="#/history"><span>핸드 기록</span><small>›</small></a>
+      ${isPC() && !POP ? '<a data-a="popout"><span>이 테이블을 새 창으로</span><small>›</small></a>' : ''}${isPC() ? '<a data-a="tile"><span>테이블 창 타일 정렬</span><small>›</small></a>' : ''}
+      ${POP ? '' : '<a href="#/history"><span>핸드 기록</span><small>›</small></a>'}
       ${s && st.kind === 'cash' ? `<a class="warn" data-a="leave" data-id="${st.id}"><span>테이블 나가기</span><small>칩은 지갑으로</small></a>` : ''}</div>`);
   },
-  addchips() { const T = S.tables[S.tid]; if (!T) return; const c = S.lobby.cash.find(x => x.sb === T.st.sb && x.bb === T.st.bb); if (c) rebuySheet(S.tid, c.min, c.max, false); },
+  addchips() { const T = S.tables[S.tid]; if (!T) return; const st = T.st, c = S.lobby.cash.find(x => (x.game || 'nlh') === (st.game || 'nlh') && x.n === st.n && x.bb === st.bb); if (c) rebuySheet(S.tid, c.min, c.max, false); },
   leave(d) { closeSheet(); send({ t: 'leave', table: d.id || S.tid }); },
   sitout() { closeSheet(); send({ t: 'sitout', table: S.tid, on: true }); toast('다음 핸드부터 자리비움으로 바뀝니다.'); },
   back() { closeSheet(); send({ t: 'sitout', table: S.tid, on: false }); },
   bbtoggle() { S.set.bb = !S.set.bb; saveSet(); S.actKey = ''; tableRender(); },
-  set(d, el) { S.set[d.k] = !S.set[d.k]; saveSet(); const s = $('.sw', el); if (s) s.classList.toggle('on', S.set[d.k]); if (cur().name === 'table') { S.actKey = ''; tableRender(); } },
+  set(d, el) {
+    S.set[d.k] = !S.set[d.k]; saveSet(); const s = $('.sw', el); if (s) s.classList.toggle('on', S.set[d.k]);
+    if (d.k === 'rit') { send({ t: 'opt', rit: S.set.rit }); toast(S.set.rit ? '두 번 깔기에 동의했습니다. 올인한 사람이 모두 동의했을 때만 적용됩니다.' : '두 번 깔기 동의를 껐습니다.'); }
+    if (cur().name === 'table') { S.actKey = ''; tableRender(); }
+  },
   chat() {
     const E = ['👍', '😂', '😎', '😱', '😡', '🙏', '🔥', '💰', '🤔', '😭', 'GG', 'NH'], Q = ['나이스 핸드!', '굿 게임', '빨리요~', '블러프죠?', '운이 좋네요', '감사합니다'];
     openSheet(`<h3>이모지 · 한마디</h3><div class="emo">${E.map(e => `<a data-a="emo" data-e="${e}">${e}</a>`).join('')}</div><div class="quick">${Q.map(q => `<a data-a="say" data-q="${q}">${q}</a>`).join('')}</div>`);
@@ -786,11 +1030,11 @@ const ACT = {
   rcancel() { const T = S.tables[S.tid]; S.raise = null; S.actKey = ''; if (T) actRender(T.st, 0); },
   rgo() { const T = S.tables[S.tid], L = T && T.st.legal; if (S.raise && L) act('raise', Math.max(L.min, Math.min(L.max, S.raise.amt))); },
   rabbit() { send({ t: 'rabbit', table: S.tid }); },
-  hud(d) { send({ t: 'hud', table: S.tid, seat: +d.seat }); },
+  hud(d) { send({ t: 'hud', table: S.tid, seat: +d.seat, rid: RID }); },
   pre(d) {
     const T = S.tables[S.tid], st = T && T.st; if (!st) return;
-    const same = S.pre && S.pre.table === st.id && S.pre.hand === st.hand && S.pre.type === d.type;
-    S.pre = same ? null : { table: st.id, hand: st.hand, type: d.type, amt: +d.amt || 0 }; S.actKey = ''; actRender(st, 0);
+    const same = st.pre === d.type; st.pre = same ? null : d.type;
+    send({ t: 'pre', table: st.id, hand: st.hand, type: same ? '' : d.type, amt: +d.amt || 0 }); S.actKey = ''; actRender(st, 0);
   },
   avatar() { openSheet(`<h3>아바타 선택</h3><div class="avs">${AVC.map((c, i) => `<a data-a="setav" data-i="${i}">${av(S.me.user.nick, i, i === S.me.user.av ? 'on' : '')}</a>`).join('')}</div>`); },
   async setav(d) { await api('/api/profile', { avatar: +d.i }); closeSheet(); },
@@ -808,7 +1052,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'nickin') ACT.setnick();
   if (e.key === 'Escape' && sheetOpen() && !sheetModal) closeSheet();
   if (cur().name === 'table' && !sheetOpen() && !e.target.closest('input')) {       // PC 단축키: F 폴드, C 체크/콜, R 레이즈
-    const T = S.tables[S.tid], st = T && T.st; if (!st || !st.legal || st.act !== st.me) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { swTable(e.key === 'ArrowRight' ? 1 : -1); return; }
+    const T = S.tables[S.tid], st = T && T.st; if (!st || !st.legal || st.act !== st.me || st.pre) return;
     const k = e.key.toLowerCase();
     if (k === 'f') ACT.fold(); else if (k === 'c') act(st.legal.check ? 'check' : 'call'); else if (k === 'r' && st.legal.raise) { if (S.raise) ACT.rgo(); else ACT.ropen(); }
   }
@@ -822,6 +1067,11 @@ function tickClock() {
   const n = now(), real = Date.now() / 1000;
   document.querySelectorAll('[data-cd]').forEach(e => { const v = +e.dataset.cd - n; e.textContent = v > 0 ? dur(v) : '곧 시작'; });
   document.querySelectorAll('[data-end]').forEach(e => { e.textContent = dur(+e.dataset.end - real); });
+  if (S.lobby && S.me && !POP) for (const t of S.lobby.tours) {
+    if (t.state !== 'reg' || t.type !== 'mtt' || S.noted[t.id] || !S.favs.includes(t.tpl)) continue;
+    const v = t.start - n;
+    if (v > 0 && v < 300) { S.noted[t.id] = 1; if (!S.me.tours.some(x => x.id === t.id)) toast(`관심 대회 ${t.name} · ${Math.ceil(v / 60)}분 뒤 시작`); }
+  }
   const T = S.tables[S.tid], sec = $('#t-sec');
   if (sec && T && T.st.act === T.st.me && T.st.me >= 0) sec.textContent = Math.ceil(Math.max(0, T.st.left - (performance.now() - T.at) / 1000)) + '초';
 }
