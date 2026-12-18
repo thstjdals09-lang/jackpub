@@ -188,6 +188,17 @@ function tourRow(t) {
   const mine = S.me.tours.some(x => x.id === t.id);
   return `<a class="row" href="#/tour/${t.id}"><div class="when">${when}</div><div class="mid"><b>${esc(t.name)}${mine ? ' <span class="tag o">내 대회</span>' : ''}</b><small>${sub}</small></div><div class="end">${tourTag(t)}${end}</div></a>`;
 }
+function balHtml() { return `<a class="bal num" data-a="shop"><i class="chipi"></i>${fmt(S.me.wallet.chip)}<em>+</em></a>`; }
+function barHtml(title) {
+  return `<div class="top bar"><div class="brand hide-d"><img src="icon.svg" alt="">JACKPUB <small>ONLINE</small></div><span></span>${balHtml()}</div><h1 class="ptl">${title}</h1>`;
+}
+function pcardHtml() {
+  // 잭랜드 홈의 프로필 카드와 같은 구성: 위는 프로필, 아래는 보유 재화 4칸
+  const u = S.me.user, w = S.me.wallet;
+  const it = (icon, n, label) => `<div><span class="icn">${icon}</span><b>${fmt(n)}</b><small>${label}</small></div>`;
+  return `<div class="pcard"><div class="pt"><a data-a="avatar">${av(u.nick, u.av)}</a><div class="nm"><b>${esc(u.nick)}</b><small>${esc(u.branch || 'JACKPUB ONLINE')} · <i>${esc(u.tier)}</i></small></div><a class="btn s sm" data-a="shop">충전</a></div>
+    <div class="wallet num">${it('<i class="chipi lg"></i>', w.chip, '잭칩')}${it('<span class="tk2"><i>D</i></span>', w.ticket_d || 0, '데일리 이용권')}${it('<span class="tk2 f"><i>F</i></span>', w.ticket_f || 0, '무료 이용권')}${it('<span class="tk2 b"><i>B</i></span>', w.ticket_b || 0, '빅토너 이용권')}</div></div>`;
+}
 function myCards() {
   let h = '';
   for (const tb of S.me.tables) {
@@ -207,22 +218,20 @@ function lobbyHtml() {
   const run = L.tours.filter(t => t.state === 'running').length, regn = L.tours.filter(t => t.state === 'reg').length;
   const ct = L.cash.reduce((a, c) => a + c.tables, 0);
   const sngWait = L.tours.filter(t => t.type === 'sng' && t.state === 'reg').reduce((a, t) => a + t.entries, 0);
-  const hero = feat ? `<div class="hero"><small>${dayLabel(feat.start)} ${hm(feat.start)} · ${feat.late_levels ? `레이트 레지 Lv.${feat.late_levels}까지` : '레이트 레지 없음'}</small>
+  const hbar = `<div class="hbar"><div class="brand hide-d"><img src="icon.svg" alt="">JACKPUB <small>ONLINE</small></div></div>`;
+  const art = `<div class="art"><i class="bigchip b2"></i>${card('As')}${card('Kh')}<i class="bigchip"></i></div>`;
+  const hero = feat ? `<div class="hero">${art}${hbar}<small>${dayLabel(feat.start)} ${hm(feat.start)} · ${feat.late_levels ? `레이트 레지 Lv.${feat.late_levels}까지` : '레이트 레지 없음'}</small>
       <h1>${esc(feat.name)}</h1><div class="gtd num">${fmt(feat.gtd || feat.pool)}<i>GTD</i></div>
       <div class="cta"><a class="btn p sm" href="#/tour/${feat.id}">등록하기</a><a class="btn s sm" href="#/tour/${feat.id}">대회 정보</a><div class="cnt">시작까지<b class="num" data-cd="${feat.start}"></b></div></div></div>`
-    : `<div class="hero"><small>JACKPUB ONLINE</small><h1>지금 바로 플레이</h1><div class="gtd">캐시 게임 · 싯앤고 상시 진행</div></div>`;
-  return `<div class="top"><div class="brand hide-d">JACKPUB <small>ONLINE</small></div><div class="ttl" style="visibility:hidden">.</div>
-    <div class="rt"><a class="tag o" style="font-size:12px;padding:7px 11px" data-a="shop">+ 충전</a></div></div>
-  <div class="cols"><div>${hero}
-    <div class="wallet num"><div><small>잭칩</small><b><span class="coin"></span>${fmt(w.chip)}</b></div><div><small>데일리</small><b><span class="tk">D</span>${w.ticket_d || 0}</b></div>
-      <div><small>무료</small><b><span class="tk f">F</span>${w.ticket_f || 0}</b></div><div><small>빅토너</small><b><span class="tk b">B</span>${w.ticket_b || 0}</b></div></div>
+    : `<div class="hero">${art}${hbar}<small>JACKPUB ONLINE</small><h1>지금 바로 플레이</h1><div class="gtd">캐시 게임 · 싯앤고 상시 진행</div></div>`;
+  return `<div class="cols"><div>${hero}${pcardHtml()}
     <div class="modes">
-      <a class="mode hot" data-a="quick"><b>빠른 참가</b><small>내 칩에 맞는 테이블로 바로</small><span class="live num">${fmt(L.playing)}명 플레이 중</span><span class="gl">♠</span></a>
-      <a class="mode" href="#/tours"><b>토너먼트</b><small>MTT · 터보 · 프리롤</small><span class="live">진행 ${run} · 등록 ${regn}</span><span class="gl">♛</span></a>
-      <a class="mode" href="#/cash"><b>캐시 게임</b><small>NLH 6·8인 · 50/100~</small><span class="live">${ct} 테이블</span><span class="gl">♦</span></a>
-      <a class="mode" data-a="filter" data-f="sng"><b>싯앤고</b><small>6인 · 9인 · 헤즈업</small><span class="live">대기 ${sngWait}명</span><span class="gl">♣</span></a>
-    </div></div>
-  <div>${myCards()}<div class="sec"><h3>지금 등록 가능</h3><a href="#/tours"><span>전체 일정 ›</span></a></div>
+      <a data-a="quick"><em>♠</em>빠른 참가<i>›</i></a>
+      <a href="#/cash"><em>♦</em>캐시 게임<i>›</i></a>
+      <a data-a="filter" data-f="sng"><em>♣</em>싯앤고<i>›</i></a>
+    </div>
+    <div class="livebar num"><span>${fmt(L.playing)}명 플레이 중</span><i>대회 진행 ${run} · 등록 ${regn}</i><i>캐시 ${ct} 테이블</i><i>싯앤고 대기 ${sngWait}명</i></div></div>
+  <div>${myCards()}<div class="sec"><h3>다가오는 대회</h3><a href="#/tours"><span>전체 일정 ›</span></a></div>
     ${open.map(tourRow).join('') || '<div class="empty">곧 새 대회가 열립니다.</div>'}</div></div>`;
 }
 
@@ -236,7 +245,7 @@ function toursHtml() {
   const sec = (title, sub, arr) => arr.length ? `<div><div class="sec"><h3>${title}</h3><span>${sub}</span></div>${arr.map(tourRow).join('')}</div>` : '';
   const body = sec('진행 중', '레이트 레지 · 관전', g(t => t.state === 'running')) + sec('등록 중', '곧 시작', g(t => t.state === 'reg' && t.type === 'mtt')) +
     sec('싯앤고', '인원이 차면 바로 시작', g(t => t.state === 'reg' && t.type === 'sng')) + sec('종료', '', g(t => t.state === 'done' || t.state === 'cancelled'));
-  return `<div class="top"><div class="ttl">토너먼트</div><div class="rt num"><span class="coin"></span><b>${fmt(S.me.wallet.chip)}</b></div></div>
+  return `${barHtml('토너먼트')}
     <div class="chips">${F.map(x => `<a class="chip ${x[0] === f ? 'on' : ''}" data-a="filter" data-f="${x[0]}">${x[1]}</a>`).join('')}</div>
     ${myCards()}<div class="cols2">${body || '<div class="empty">해당하는 대회가 없습니다.</div>'}</div>`;
 }
@@ -290,7 +299,7 @@ function tourHtml(id) {
 function cashHtml() {
   const n = S.cashN;
   const rows = S.lobby.cash.filter(c => c.n === n);
-  return `<div class="top"><div class="ttl">캐시 게임</div><div class="rt num"><span class="coin"></span><b>${fmt(S.me.wallet.chip)}</b></div></div>
+  return `${barHtml('캐시 게임')}
     <div class="chips"><a class="chip ${n === 8 ? 'on' : ''}" data-a="cashn" data-n="8">NLH 8인</a><a class="chip ${n === 6 ? 'on' : ''}" data-a="cashn" data-n="6">NLH 6인</a></div>
     ${myCards()}<div class="stakes">${rows.map(c => `<div class="stake" data-a="buyin" data-id="${c.id}"><div class="bb"><b class="num">${short(c.sb)}/${short(c.bb)}</b><small>${c.label}</small></div>
       <div class="mid">바이인 <i class="num">${fmt(c.min)}–${fmt(c.max)}</i><br>${c.tables} 테이블 · ${c.players}명${c.avg ? ` · 평균 팟 <i class="num">${fmt(c.avg)}</i>` : ''}</div><div class="go">입장</div></div>`).join('')}</div>
@@ -361,7 +370,7 @@ function historyHtml() {
       <div class="pl num ${h.net > 0 ? 'pos' : h.net < 0 ? 'neg' : ''}">${h.net > 0 ? '+' : ''}${fmt(h.net)}</div></a>`;
   }).join('') : '<div class="empty">아직 플레이한 핸드가 없습니다.<br>캐시 게임이나 싯앤고에 참가해 보세요.</div>';
   const res = (st.results || []).slice(0, 6).map(r => `<div class="kv"><span>${esc(r.name || r.id)}</span><b class="num">${r.place}위${r.entries ? ' / ' + r.entries : ''}${r.prize ? ' · +' + fmt(r.prize) : ''}</b></div>`).join('');
-  return `<div class="top"><div class="ttl">기록</div></div><div class="cols"><div>${profHtml()}
+  return `${barHtml('기록')}<div class="cols"><div>${profHtml()}
     <div class="stats num"><div><b>${fmt(st.hands)}</b><small>핸드</small></div><div><b>${pct('vpip')}</b><small>VPIP</small></div><div><b>${pct('pfr')}</b><small>PFR</small></div><div><b>${st.itm || 0}회</b><small>입상</small></div></div>
     <div class="graph"><div class="gh"><span>최근 7일 캐시 손익</span><b class="num ${total >= 0 ? 'pos' : 'neg'}">${total > 0 ? '+' : ''}${fmt(total)}</b></div>${graph}</div>
     ${res ? `<div class="sec"><h3>대회 성적</h3><span>최근</span></div>${res}` : ''}</div>
@@ -390,10 +399,10 @@ function handHtml() {
 function myHtml() {
   const w = S.me.wallet, rk = S.rank || [];
   const sw = (k, label) => `<a data-a="set" data-k="${k}"><span>${label}</span><span class="sw ${S.set[k] ? 'on' : ''}"></span></a>`;
-  return `<div class="top"><div class="ttl">MY</div></div><div class="cols"><div>${profHtml()}
-    <div class="wallet num"><div><small>잭칩</small><b><span class="coin"></span>${fmt(w.chip)}</b></div><div><small>데일리</small><b><span class="tk">D</span>${w.ticket_d || 0}</b></div>
-      <div><small>무료</small><b><span class="tk f">F</span>${w.ticket_f || 0}</b></div><div><small>빅토너</small><b><span class="tk b">B</span>${w.ticket_b || 0}</b></div></div>
-    <div style="height:12px"></div><a class="btn p" data-a="shop">+ 충전</a>
+  const pd = (r, no, cls) => r ? `<div class="pd ${cls}"><div class="pav">${av(r.nickname, r.avatar)}<span class="no">${no}</span></div><b>${esc(r.nickname)}</b><small class="num">${fmt(r.rp)} RP</small><div class="st"></div></div>` : '<div class="pd"></div>';
+  const podium = rk.length >= 3 ? `<div class="podium">${pd(rk[1], 2, '')}${pd(rk[0], 1, 'first')}${pd(rk[2], 3, 'third')}</div>` : '';
+  const rest = podium ? rk.slice(3) : rk, off = podium ? 4 : 1;
+  return `${barHtml('MY')}<div class="cols"><div>${pcardHtml()}
     <div class="sec"><h3>설정</h3></div><div class="menu">
       ${sw('four', '4색 카드 (♦ 파랑 · ♣ 초록)')}${sw('bb', '칩을 BB 단위로 표시')}${sw('snd', '내 차례 효과음')}${sw('vib', '내 차례 진동')}
       <a data-a="nick"><span>닉네임 변경</span><small>${esc(S.me.user.nick)} ›</small></a>
@@ -402,7 +411,7 @@ function myHtml() {
       <a data-a="install"><span>홈 화면에 추가</span><small>앱처럼 실행 ›</small></a>
       <a class="warn" data-a="logout"><span>로그아웃</span></a></div></div>
   <div><div class="sec"><h3>온라인 랭킹</h3><span>토너먼트 RP</span></div>
-    ${rk.length ? rk.map((r, i) => `<div class="rk"><span class="no">${i + 1}</span>${av(r.nickname, r.avatar)}<span class="mid">${esc(r.nickname)}<small>${esc(r.branch || '')}</small></span><span class="rp num">${fmt(r.rp)} RP</span></div>`).join('')
+    ${rk.length ? podium + rest.map((r, i) => `<div class="rk"><span class="no">${i + off}</span>${av(r.nickname, r.avatar)}<span class="mid">${esc(r.nickname)}${r.branch ? `<small>${esc(r.branch)}</small>` : ''}</span><span class="rp num">${fmt(r.rp)} RP</span></div>`).join('')
       : '<div class="empty">아직 랭킹이 없습니다.<br>토너먼트에 참가하면 순위에 따라 RP를 받습니다.</div>'}
     <p class="empty" style="padding-top:18px">JACKPUB ONLINE · 게임 내 재화는 모두 가상 재화입니다.</p></div></div>`;
 }
