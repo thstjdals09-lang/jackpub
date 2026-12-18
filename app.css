@@ -304,7 +304,7 @@ body.two .cd.d{color:#e0263c}body.two .cd.c{color:#16161a}
 .dbtn{position:absolute;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 50% 35%,#fff,#e6e0d2);color:#16161a;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;transform:translate(-50%,-50%);box-shadow:inset 0 0 0 2px #d6cfbd,0 2px 6px #000c;z-index:3;transition:left .35s,top .35s}
 .bubble{position:absolute;transform:translate(-50%,-135%);background:#fbf8f1;color:#16161a;border-radius:12px;padding:6px 10px;font-size:13px;font-weight:600;z-index:8;white-space:nowrap;max-width:60%;overflow:hidden;text-overflow:ellipsis;animation:pop .25s ease-out;pointer-events:none}
 .bubble.e{font-size:30px;background:transparent;padding:0}
-@keyframes pop{from{transform:translate(-50%,-110%) scale(.5);opacity:0}}
+@keyframes pop{from{scale:.5;opacity:0}}
 .tools{position:absolute;left:10px;bottom:10px;display:flex;flex-direction:column;gap:8px;z-index:7}
 .tools a{width:36px;height:36px;border-radius:50%;background:#1c1c21;border:1px solid #ffffff14;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#a4a4ae;box-shadow:0 3px 8px #0008}
 .tools.r{left:auto;right:10px}
@@ -456,3 +456,22 @@ body.pop .ttop .l a{visibility:hidden}
 .page:has(>.foot)>div:nth-last-child(2){margin-bottom:18px}
 .page:has(>.foot){padding-bottom:0}.page:has(>.foot)>.foot{margin-bottom:0}
 @media (min-width:900px){.page:has(>.foot){padding-bottom:14px}}
+
+/* MY 탭 정리 */
+.only-d{display:none}
+@media (min-width:900px){.only-d{display:block}.only-m{display:none!important}}
+.menu.my{margin-top:18px;background:var(--card);border-radius:16px;padding:2px 16px}
+.menu.my a{padding:16px 0}
+.menu a .sub{display:block;font-size:11.5px;color:var(--mut);margin-top:3px;font-weight:400}
+.menu a small .dot{margin:0 4px 0 0;vertical-align:middle}
+.fine{font-size:11.5px;color:#5c5c66;text-align:center;margin-top:18px}
+/* 테이블 상단: 검은 줄과 제목 글자를 없애고 버튼만 테이블 위에 띄운다(대회 정보는 펠트 위 글자와 로비 버튼에 있다) */
+.ttop{position:absolute;left:0;right:0;top:var(--sat);height:auto!important;padding:8px 10px 0;background:none;z-index:9;pointer-events:none}
+.ttop .nm{display:none}
+.ttop .l,.ttop .r{min-width:0}
+.ttop a{pointer-events:auto;background:#00000073;border:1px solid #ffffff14;border-radius:50%;color:#d6d6de}
+.tabsw{position:relative;z-index:10;padding:calc(var(--sat) + 10px) 100px 6px 54px;justify-content:safe center;scrollbar-width:none}
+.tabsw::-webkit-scrollbar{display:none}
+.tabsw a{background:#000000a6;border:1px solid #ffffff1a;max-width:46%;overflow:hidden;text-overflow:ellipsis;padding:6px 10px}
+.tabsw a.on{background:#f4f4f6}
+@media (hover:hover) and (pointer:fine) and (min-width:700px){.tabsw{padding-right:140px;padding-left:60px}}

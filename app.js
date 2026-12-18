@@ -537,26 +537,36 @@ function handHtml() {
     <small>핸드를 시작할 때 해시를 먼저 정해 두고, 끝난 뒤 시드를 공개합니다. 시드의 SHA-256 값이 해시와 같으면 카드 순서가 중간에 바뀌지 않았다는 뜻입니다. (파이썬 random.Random(시드).shuffle(정렬된 덱) 으로 같은 순서를 다시 만들 수 있습니다.)</small></div>`;
   return top + body;
 }
-function myHtml() {
-  const w = S.me.wallet, rk = S.rank || [];
-  const sw = (k, label) => `<a data-a="set" data-k="${k}"><span>${label}</span><span class="sw ${S.set[k] ? 'on' : ''}"></span></a>`;
+function rankHtml() {
+  const rk = S.rank || [];
   const pd = (r, no, cls) => r ? `<div class="pd ${cls}"><div class="pav">${av(r.nickname, r.avatar)}<span class="no">${no}</span></div><b>${esc(r.nickname)}</b><small class="num">${fmt(r.rp)} RP</small><div class="st"></div></div>` : '<div class="pd"></div>';
   const podium = rk.length >= 3 ? `<div class="podium">${pd(rk[1], 2, '')}${pd(rk[0], 1, 'first')}${pd(rk[2], 3, 'third')}</div>` : '';
   const rest = podium ? rk.slice(3) : rk, off = podium ? 4 : 1;
+  return rk.length ? podium + rest.map((r, i) => `<div class="rk"><span class="no">${i + off}</span>${av(r.nickname, r.avatar)}<span class="mid">${esc(r.nickname)}${r.branch ? `<small>${esc(r.branch)}</small>` : ''}</span><span class="rp num">${fmt(r.rp)} RP</span></div>`).join('')
+    : '<div class="empty">아직 랭킹이 없습니다.<br>토너먼트에 참가하면 순위에 따라 RP를 받습니다.</div>';
+}
+function gameSetHtml() {
+  // 게임 설정은 한곳에 모아 둔다(MY 와 테이블 메뉴에서 같은 창을 연다)
+  const sw = (k, label, sub) => `<a data-a="set" data-k="${k}"><span>${label}${sub ? `<small class="sub">${sub}</small>` : ''}</span><span class="sw ${S.set[k] ? 'on' : ''}"></span></a>`;
+  return `<h3>게임 설정</h3><div class="menu" style="margin-top:8px">
+    ${sw('four', '4색 카드', '♦ 파랑 · ♣ 초록')}${sw('bb', 'BB 단위로 표시', '칩과 베팅 금액을 BB 로')}${sw('snd', '내 차례 효과음')}${sw('vib', '내 차례 진동')}
+    ${sw('rit', '두 번 깔기 동의', '링 게임에서 올인했을 때 · 모두 동의해야 적용')}${isPC() ? sw('pop', '대회를 새 창으로 열기', '등록하면 테이블 전용 창이 뜹니다') : ''}
+    <a data-a="presets"><span>금액 버튼 설정</span><small>›</small></a></div>`;
+}
+function myHtml() {
+  // MY: 프로필 카드 아래에 꼭 필요한 항목만. 세부 설정은 "게임 설정" 창 안으로 모았다.
+  const u = S.me.user;
+  const row = (a, label, right = '›') => `<a data-a="${a}"><span>${label}</span><small>${right}</small></a>`;
   return `${barHtml('MY')}<div class="cols"><div>${pcardHtml()}
-    <div class="sec"><h3>설정</h3></div><div class="menu">
-      ${sw('four', '4색 카드 (♦ 파랑 · ♣ 초록)')}${sw('bb', '칩을 BB 단위로 표시')}${sw('snd', '내 차례 효과음')}${sw('vib', '내 차례 진동')}${sw('rit', '올인 때 두 번 깔기 동의 (링 게임)')}${sw('pop', 'PC: 대회에 등록하면 새 창으로 열기')}
-      <a data-a="presets"><span>금액 버튼 설정</span><small>›</small></a>
-      <a data-a="missions"><span>출석 · 오늘의 미션</span><small>${S.me.bonus ? '받을 보상 있음 ›' : '›'}</small></a>
-      <a data-a="nick"><span>닉네임 변경</span><small>${esc(S.me.user.nick)} ›</small></a>
-      <a data-a="avatar"><span>아바타 변경</span><small>›</small></a>
-      <a data-a="jl"><span>잭랜드 계정 연동</span><small>연동 예정</small></a>
-      <a data-a="install"><span>홈 화면에 추가</span><small>앱처럼 실행 ›</small></a>
-      <a class="warn" data-a="logout"><span>로그아웃</span></a></div></div>
-  <div><div class="sec"><h3>온라인 랭킹</h3><span>토너먼트 RP</span></div>
-    ${rk.length ? podium + rest.map((r, i) => `<div class="rk"><span class="no">${i + off}</span>${av(r.nickname, r.avatar)}<span class="mid">${esc(r.nickname)}${r.branch ? `<small>${esc(r.branch)}</small>` : ''}</span><span class="rp num">${fmt(r.rp)} RP</span></div>`).join('')
-      : '<div class="empty">아직 랭킹이 없습니다.<br>토너먼트에 참가하면 순위에 따라 RP를 받습니다.</div>'}
-    <p class="empty" style="padding-top:18px">JACKPUB ONLINE · 게임 내 재화는 모두 가상 재화입니다.</p></div></div>`;
+    <div class="menu my">
+      ${row('missions', '출석 · 오늘의 미션', S.me.bonus ? '<i class="dot"></i> 받을 보상 ›' : '›')}
+      <a class="only-m" data-a="ranksheet"><span>온라인 랭킹</span><small>›</small></a>
+      ${row('gameset', '게임 설정')}
+      ${row('profile', '프로필', esc(u.nick) + ' ›')}
+      ${row('install', '홈 화면에 추가')}
+      <a class="warn" data-a="logout"><span>로그아웃</span></a></div>
+    <p class="fine">JACKPUB ONLINE · 게임 내 재화는 모두 가상 재화입니다.</p></div>
+  <div class="only-d"><div class="sec"><h3>온라인 랭킹</h3><span>토너먼트 RP</span></div>${rankHtml()}</div></div>`;
 }
 
 /* ---------- 시트 ---------- */
@@ -568,10 +578,10 @@ $('#dim').addEventListener('click', () => { if (!sheetModal) closeSheet(); });
 
 /* ---------- 테이블 ---------- */
 const LAY = {
-  P: { 2: [[50, 84], [50, 10]], 6: [[50, 84], [11, 66], [11, 28], [50, 9], [89, 28], [89, 66]],
+  P: { 2: [[50, 84], [50, 10]], 3: [[50, 84], [11, 32], [89, 32]], 4: [[50, 84], [10, 46], [50, 9], [90, 46]], 6: [[50, 84], [11, 66], [11, 28], [50, 9], [89, 28], [89, 66]],
     8: [[50, 84], [11, 67], [9, 43], [18, 19], [50, 9], [82, 19], [91, 43], [89, 67]],
     9: [[50, 84], [11, 69], [9, 48], [11, 27], [31, 9], [69, 9], [89, 27], [91, 48], [89, 69]] },
-  L: { 2: [[50, 82], [50, 13]], 6: [[50, 82], [13, 66], [13, 28], [50, 12], [87, 28], [87, 66]],
+  L: { 2: [[50, 82], [50, 13]], 3: [[50, 82], [14, 30], [86, 30]], 4: [[50, 82], [8, 47], [50, 12], [92, 47]], 6: [[50, 82], [13, 66], [13, 28], [50, 12], [87, 28], [87, 66]],
     8: [[50, 82], [22, 80], [7, 47], [23, 15], [50, 12], [77, 15], [93, 47], [78, 80]],
     9: [[50, 82], [24, 81], [7, 56], [11, 24], [35, 12], [65, 12], [89, 24], [93, 56], [76, 81]] },
 };
@@ -774,7 +784,11 @@ function tableEvent(st, e) {
   const g = geo(); if (!g) return;
   if (e.t === 'chat' || e.t === 'emo') {
     const p = seatPos(st, e.seat, g), d = document.createElement('div');
-    d.className = 'bubble' + (e.t === 'emo' ? ' e' : ''); d.textContent = e.t === 'emo' ? e.e : e.text; d.style.left = p.x + 'px'; d.style.top = p.y + 'px';
+    d.className = 'bubble' + (e.t === 'emo' ? ' e' : ''); d.textContent = e.t === 'emo' ? e.e : e.text; // 카드를 가리지 않는 자리에 띄운다: 내 자리는 카드 왼쪽, 상대는 아바타 왼쪽 위(카드는 오른쪽에 있다)
+    const sw = g.sw; let x, y, tf;
+    if (p.hero) { x = p.x - (g.rowme ? sw * 1.5 : sw * 0.9) - 6; y = p.y - (g.rowme ? 0 : sw * 0.35); tf = 'translate(-100%,-50%)'; if (x < 70) { x = p.x; y = p.y - (g.rowme ? sw / 2 + 22 : sw * 1.42 + 14); tf = 'translate(-50%,-100%)'; } }
+    else { x = Math.max(24, p.x - sw * 0.28); y = p.y - sw / 2 + 6; tf = 'translate(-50%,-100%)'; }
+    d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.transform = tf;
     $('#t-fx').appendChild(d); setTimeout(() => d.remove(), 2600);
   } else if (e.t === 'level') toast(`레벨 ${e.level} · 블라인드 ${fmt(e.sb)}/${fmt(e.bb)}${e.ante ? ' · 앤티 ' + fmt(e.ante) : ''}`);
   else if (e.t === 'rabbit') { const n = st.seats[e.seat]; toast(`🐇 ${n ? n.name + ' 님이 ' : ''}래빗 헌팅`); }
@@ -993,9 +1007,7 @@ const ACT = {
       ${s ? `<a data-a="${s.out || s.away ? 'back' : 'sitout'}"><span>${s.out || s.away ? '게임에 복귀' : '자리비움'}</span><small>${s.out || s.away ? '' : '다음 핸드부터'}</small></a>` : ''}
       ${s && st.kind === 'cash' ? '<a data-a="addchips"><span>칩 추가</span><small>›</small></a>' : ''}
       ${st.tour ? `<a data-a="tourpage" data-id="${st.tour.id}"><span>대회 정보 · 순위</span><small>›</small></a>` : ''}
-      ${st.kind === 'cash' && st.game !== 'aof' ? sw('rit', '올인 때 두 번 깔기(런 잇 트와이스) 동의') : ''}
-      <a data-a="presets"><span>금액 버튼 설정</span><small>›</small></a>
-      ${sw('four', '4색 카드')}${sw('bb', 'BB 단위 표시')}${sw('snd', '효과음')}
+      <a data-a="gameset"><span>게임 설정</span><small>카드 색 · BB · 소리 · 두 번 깔기 · 금액 버튼 ›</small></a>
       ${isPC() && !POP ? '<a data-a="popout"><span>이 테이블을 새 창으로</span><small>›</small></a>' : ''}${isPC() ? '<a data-a="tile"><span>테이블 창 타일 정렬</span><small>›</small></a>' : ''}
       ${POP ? '' : '<a href="#/history"><span>핸드 기록</span><small>›</small></a>'}
       ${s && st.kind === 'cash' ? `<a class="warn" data-a="leave" data-id="${st.id}"><span>테이블 나가기</span><small>칩은 지갑으로</small></a>` : ''}</div>`);
@@ -1035,6 +1047,13 @@ const ACT = {
     const T = S.tables[S.tid], st = T && T.st; if (!st) return;
     const same = st.pre === d.type; st.pre = same ? null : d.type;
     send({ t: 'pre', table: st.id, hand: st.hand, type: same ? '' : d.type, amt: +d.amt || 0 }); S.actKey = ''; actRender(st, 0);
+  },
+  gameset() { openSheet(gameSetHtml()); },
+  ranksheet() { openSheet(`<h3>온라인 랭킹</h3><p>토너먼트 순위에 따라 받는 RP 순서입니다.</p><div style="height:6px"></div>${rankHtml()}`); },
+  profile() {
+    const u = S.me.user;
+    openSheet(`<h3>프로필</h3><div class="menu" style="margin-top:8px"><a data-a="nick"><span>닉네임 변경</span><small>${esc(u.nick)} ›</small></a><a data-a="avatar"><span>아바타 변경</span><small>›</small></a>
+      <a data-a="jl"><span>잭랜드 계정 연동</span><small>연동 예정</small></a></div>`);
   },
   avatar() { openSheet(`<h3>아바타 선택</h3><div class="avs">${AVC.map((c, i) => `<a data-a="setav" data-i="${i}">${av(S.me.user.nick, i, i === S.me.user.av ? 'on' : '')}</a>`).join('')}</div>`); },
   async setav(d) { await api('/api/profile', { avatar: +d.i }); closeSheet(); },
