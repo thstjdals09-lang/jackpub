@@ -29,7 +29,7 @@ const av = (name, a, cls = '') => { const c = AVC[(a || 0) % 12]; return `<div c
 function card(c, cls = '', style = '') {
   if (c === '') return `<span class="cd back ${cls}" style="${style}"></span>`;
   if (!c) return `<span class="cd ghost ${cls}"></span>`;
-  return `<span class="cd ${c[1]} ${cls}" style="${style}"><u>${c[0] === 'T' ? '10' : c[0]}</u><s>${SUIT[c[1]]}</s></span>`;
+  return `<span class="cd ${c[1]} ${cls}" style="${style}"><u>${c[0] === 'T' ? '10' : c[0]}</u><i>${SUIT[c[1]]}</i><s>${SUIT[c[1]]}</s></span>`;
 }
 function buyinHtml(b) {
   if (!b || !b.amt) return '무료';
@@ -455,15 +455,18 @@ function geo() {
   const el = $('#t-tbl'); if (!el) return null;
   const W = el.clientWidth, H = el.clientHeight, land = W > H * 1.2;
   const sw = Math.round(land ? Math.max(46, Math.min(W * 0.086, H * 0.2, 104)) : Math.max(50, Math.min(W * 0.19, H * 0.135, 110)));
-  return { W, H, land, sw };
+  return { W, H, land, sw, rowme: land && H < 520 };   // rowme: 낮은 가로 화면에서는 내 카드를 명패 옆에 둔다
 }
 function seatPos(st, i, g) {
   // 화면 방향별 좌석 배치(%)를 픽셀로 바꾸고, 어떤 화면에서도 테이블 밖으로 나가지 않게 가둔다.
+  // 내 자리는 카드(위) + 명패(아래)라 더 크게 잡는다.
   const n = st.n, d = st.me >= 0 ? (i - st.me + n) % n : i;
   const L = LAY[g.land ? 'L' : 'P'][n] || LAY[g.land ? 'L' : 'P'][9];
   const p = L[d] || [50, 50], hero = st.me >= 0 && d === 0, sw = g.sw;
-  const mx = sw / 2 + 3;
-  return { x: Math.max(mx, Math.min(g.W - mx, p[0] / 100 * g.W)), y: Math.max(sw / 2 + 14, Math.min(g.H - sw / 2 - (hero ? 22 : 4), p[1] / 100 * g.H)), px: p[0], py: p[1], hero };
+  const col = hero && !g.rowme;
+  const mx = col ? sw * 0.9 : hero ? sw * 1.5 : sw / 2 + 3;
+  const top = col ? sw * 0.71 + 10 : sw / 2 + 14, bot = col ? sw * 0.71 + 30 : sw / 2 + (hero ? 22 : 4);
+  return { x: Math.max(mx, Math.min(g.W - mx, p[0] / 100 * g.W)), y: Math.max(top, Math.min(g.H - bot, p[1] / 100 * g.H)), px: p[0], py: p[1], hero };
 }
 function betPos(p, g) {
   // 베팅칩 위치와 딜러 버튼 위치. 자기 좌석·보드 카드와 겹치지 않는 자리를 고른다.
@@ -475,17 +478,21 @@ function betPos(p, g) {
     if (p.py > 62) return { x: p.x + sg * sw * 1.02, y: p.y - sw * 0.3, dx: p.x + sg * sw * 0.66, dy: p.y + sw * 0.38 };
     return { x: p.x + sg * sw * 0.78, y: p.y + sw * 0.8, dx: p.x + sg * sw * 0.66, dy: p.y + sw * 0.3 };
   }
-  const dx = cx - p.x, dy = cy - p.y, len = Math.hypot(dx, dy) || 1;
-  const hw = (p.hero ? sw * 1.45 : sw / 2) + 40, hh = sw / 2 + (p.hero ? 30 : 21);
+  const dx = cx - p.x, dy = cy - p.y;
+  const col = p.hero && !g.rowme;
+  const hw = (col ? sw * 0.86 : p.hero ? sw * 1.45 : sw / 2) + 40, hh = col ? sw * 0.71 + 22 : sw / 2 + (p.hero ? 30 : 21);
   const tx = Math.abs(dx) > 1 ? hw / Math.abs(dx) : 1e9, ty = Math.abs(dy) > 1 ? hh / Math.abs(dy) : 1e9, t = Math.min(tx, ty, 0.8);
   let x = p.x + dx * t, y = p.y + dy * t;
-  const cw = sw * 0.55, by = g.H * 0.42;
-  if (Math.abs(x - cx) < cw * 2.6 + 44 && Math.abs(y - by) < cw * 0.7 + 15) {   // 낮은 화면: 보드 카드와 겹치면 좌석 옆으로
+  const cw = sw * 0.55, by = g.H * 0.42, potY = by + cw * 0.7 + 22;
+  const hitBoard = Math.abs(x - cx) < cw * 2.6 + 44 && Math.abs(y - by) < cw * 0.7 + 15;
+  const hitPot = Math.abs(x - cx) < 84 && Math.abs(y - potY) < 27;
+  if (hitBoard || hitPot) {   // 낮은 화면: 보드 카드나 팟 표시와 겹치면 좌석 옆으로
     const sg = p.x < cx - 1 ? -1 : p.x > cx + 1 ? 1 : -1;
-    x = p.x + sg * (hw + 2); y = p.y + sw * 0.22;
+    x = p.x + sg * (hw + 2); y = p.y + sw * (col ? 0.3 : 0.22);
     return { x, y, dx: x + sg * 48, dy: y };
   }
-  return ty <= tx ? { x, y, dx: x - 50, dy: y } : { x, y, dx: x, dy: y - 27 };
+  // 내 자리(카드가 위에 있는 배치)는 딜러 버튼을 카드 옆으로 더 빼서 카드 모서리를 가리지 않게 한다
+  return ty <= tx ? { x, y, dx: x - (col ? sw * 0.95 + 8 : 50), dy: y + (col ? 14 : 0) } : { x, y, dx: x, dy: y - 27 };
 }
 function swRender() {
   const el = $('#t-sw'); if (!el) return;
@@ -494,17 +501,30 @@ function swRender() {
   el.innerHTML = tabs.map(tb => { const T = S.tables[tb.id], st = T && T.st; const turn = st && st.me >= 0 && st.act === st.me;
     return `<a class="${tb.id === S.tid ? 'on' : ''} ${turn && tb.id !== S.tid ? 'turn' : ''}" href="#/table/${tb.id}">${esc(tb.kind === 'tour' ? tb.name : tb.name.replace('NLH ', ''))}${turn ? ' ●' : ''}</a>`; }).join('');
 }
+function patch(box, items) {
+  // 바뀐 요소만 고친다. 통째로 다시 그리면 칩·카드 애니메이션이 매번 다시 재생돼 화면이 튄다.
+  const m = box._m || (box._m = new Map()), seen = new Set();
+  for (const it of items) {
+    seen.add(it.k);
+    let e = m.get(it.k);
+    if (!e) { e = document.createElement('div'); m.set(it.k, e); box.appendChild(e); }
+    if (e._c !== it.c) { e.className = it.c; e._c = it.c; }
+    if (e._s !== it.s) { e.style.cssText = it.s; e._s = it.s; }
+    if (e._h !== it.h) { e.innerHTML = it.h; e._h = it.h; }
+  }
+  for (const [k, e] of m) if (!seen.has(k)) { e.remove(); m.delete(k); }
+}
 function tableRender() {
   const el = $('#table'), T = S.tables[S.tid];
   if (el.dataset.id !== S.tid) {
     el.dataset.id = S.tid || '';
     el.innerHTML = `<div class="ttop"><div class="l"><a data-a="tback">${ic('back')}</a></div><div class="nm" id="t-nm">테이블 여는 중…</div><div class="r"><a data-a="addchips" id="t-add" hidden>${ic('plus')}</a><a data-a="tmenu">${ic('menu')}</a></div></div>
       <div class="tabsw" id="t-sw" hidden></div><div class="hud num" id="t-hud" hidden></div>
-      <div class="tbl" id="t-tbl"><div class="felt"></div><div id="t-dyn"></div><div id="t-fx"></div>
+      <div class="tbl" id="t-tbl"><div class="rail"></div><div class="felt"><div class="line"></div><div class="logo">JACKPUB<small>♠ ♥ ♦ ♣</small></div></div><div id="t-dyn"></div><div id="t-fx"></div>
         <div class="tools"><a data-a="chat">${ic('smile')}</a></div><div class="tools r"><a data-a="bbtoggle" id="t-bb">BB</a></div></div>
       <div class="actbar"><div class="in2" id="t-act"></div></div>`;
     S.actKey = '';
-    if (window.ResizeObserver) {                 // 액션바 높이가 바뀌면 좌석 위치를 다시 계산
+    if (window.ResizeObserver) {                 // 화면 회전·창 크기 변경 때만 좌석 위치를 다시 계산
       if (S.ro) S.ro.disconnect();
       let last = '';
       S.ro = new ResizeObserver(() => { const t = $('#t-tbl'); if (!t) return; const k = t.clientWidth + 'x' + t.clientHeight; if (k !== last) { last = k; requestAnimationFrame(() => { if (cur().name === 'table') tableRender(); }); } });
@@ -514,7 +534,7 @@ function tableRender() {
   swRender();
   if (!T || !T.st) return;
   const st = T.st, g = geo(); if (!g) return;
-  const tb = $('#t-tbl'); tb.classList.toggle('land', g.land); tb.style.setProperty('--sw', g.sw + 'px'); tb.style.setProperty('--cw', Math.round(g.sw * 0.55) + 'px');
+  const tb = $('#t-tbl'); tb.classList.toggle('land', g.land); tb.classList.toggle('rowme', g.rowme); tb.style.setProperty('--sw', g.sw + 'px'); tb.style.setProperty('--cw', Math.round(g.sw * 0.55) + 'px');
   $('#t-nm').innerHTML = `${esc(st.tour ? st.tour.name : st.name)}<small>${st.tour ? esc(st.name) + ' · ' : ''}${st.hand ? '핸드 #' + fmt(st.hand) : '대기 중'}${st.me < 0 ? ' · 관전' : ''}</small>`;
   $('#t-add').hidden = !(st.kind === 'cash' && st.me >= 0);
   $('#t-bb').style.color = S.set.bb ? 'var(--or)' : '';
@@ -526,45 +546,62 @@ function tableRender() {
       <div><small>${t.rank ? '순위' : '남은 인원'}</small><b>${t.rank ? t.rank + ' / ' + t.alive : t.alive + ' / ' + t.total}</b></div>
       <div><small>평균 스택</small><b>${chipsTxt(t.avg, st.bb)}</b></div>`;
   } else hud.hidden = true;
-  const el2 = (performance.now() - T.at) / 1000, left = Math.max(0, (st.left || 0) - el2);
-  if (T.hk !== st.hand) { T.hk = st.hand; T.bn = 0; T.dealt = false; S.foldArm = 0; }
-  let h = '';
-  const winCards = st.street === 'show' && st.winners.length && st.winners[0].hand;
-  if (st.board.length) h += `<div class="comm">${[0, 1, 2, 3, 4].map(i => st.board[i] ? card(st.board[i], i >= T.bn ? 'new' : '', i >= T.bn ? `animation-delay:${(i - T.bn) * 90}ms` : '') : card(null)).join('')}</div>`;
-  else if (!st.street) h += `<div class="wait">${st.seats.filter(Boolean).length < 2 ? '상대를 기다리는 중…' : '곧 다음 핸드가 시작됩니다'}</div>`;
+  const tnow = performance.now(), left = Math.max(0, (st.left || 0) - (tnow - T.at) / 1000);
+  if (T.hk !== st.hand) { T.hk = st.hand; T.bn = 0; T.bnFrom = 0; T.bnAt = 0; T.dealtAt = 0; S.foldArm = 0; }
+  // 새로 깔린 카드만 0.7초 동안 'new'. 그 사이에 다시 그려도 HTML이 같아서 애니메이션이 끊기지 않는다.
+  if (st.board.length > T.bn) { T.bnFrom = T.bn; T.bnAt = tnow; }
   T.bn = st.board.length;
-  if (st.pot > 0) h += `<div class="pot" style="top:calc(42% + ${Math.round(g.sw * 0.55 * 0.7 + 10)}px)"><span>팟<b class="num">${chipsTxt(st.pot, st.bb)}</b></span></div>`;
+  const boardNew = tnow - T.bnAt < 700;
+  const mine = st.me >= 0 ? st.seats[st.me] : null;
+  if (mine && mine.cards && !T.dealtAt) T.dealtAt = tnow;
+  const holeNew = !!T.dealtAt && tnow - T.dealtAt < 700;
+  const items = [], put = (k, c, s, h) => items.push({ k, c, s, h });
+  if (st.board.length) put('comm', 'comm', '', [0, 1, 2, 3, 4].map(i => !st.board[i] ? card(null) : boardNew && i >= T.bnFrom ? card(st.board[i], 'new', `animation-delay:${(i - T.bnFrom) * 90}ms`) : card(st.board[i])).join(''));
+  else if (!st.street) put('wait', 'wait', '', st.seats.filter(Boolean).length < 2 ? '상대를 기다리는 중…' : '곧 다음 핸드가 시작됩니다');
+  if (st.pot > 0) put('pot', 'pot', `top:calc(42% + ${Math.round(g.sw * 0.55 * 0.7 + 10)}px)`, `<span><i class="chipi"></i>팟<b class="num">${chipsTxt(st.pot, st.bb)}</b></span>`);
   if (st.street === 'show' && st.winners.length) {
     const w = st.winners[0], names = w.seats.map(i => st.seats[i] ? st.seats[i].name : '').join(', ');
-    h += `<div class="banner">${esc(names)} ${winCards ? '· ' + esc(w.hand) : ''} <span class="num">+${fmt(st.winners.reduce((a, x) => a + (x.seats.some(s => w.seats.includes(s)) ? x.amt / x.seats.length : 0), 0))}</span></div>`;
+    const amt = st.winners.reduce((a, x) => a + (x.seats.some(s => w.seats.includes(s)) ? x.amt / x.seats.length : 0), 0);
+    put('banner', 'banner', '', `${esc(names)} ${w.hand ? '· ' + esc(w.hand) : ''} <span class="num">+${fmt(amt)}</span>`);
   }
-  const newHole = !T.dealt;
+  const timers = [];
   st.seats.forEach((s, i) => {
-    const p = seatPos(st, i, g), pos = `left:${p.x}px;top:${p.y}px`;
-    if (!s) { if (st.kind === 'cash') h += `<div class="seat empty" style="${pos}"><div class="av">빈 자리</div></div>`; return; }
+    const p = seatPos(st, i, g), pos = `left:${Math.round(p.x)}px;top:${Math.round(p.y)}px`;
+    if (!s) { if (st.kind === 'cash') put('s' + i, 'seat empty', pos, '<div class="avw"><div class="av">빈 자리</div></div>'); return; }
     const isMe = i === st.me, acting = i === st.act;
-    const cls = ['seat', isMe ? 'me' : '', s.in && s.fold ? 'fold' : '', (!s.in && st.street) || s.out ? 'idle' : '', acting ? 'act' : '', s.won > 0 && st.street === 'show' ? 'won' : ''].join(' ');
+    const cls = ['seat', isMe ? 'me' : '', s.in && s.fold ? 'fold' : '', (!s.in && st.street) || s.out ? 'idle' : '', acting ? 'act' : '', s.won > 0 && st.street === 'show' ? 'won' : '',
+      p.x < g.sw * 0.9 ? 'el' : p.x > g.W - g.sw * 0.9 ? 'er' : ''].join(' ').replace(/\s+/g, ' ').trim();   // el/er: 화면 가장자리 좌석(족보 이름표를 안쪽으로 정렬)
     let say = '';
-    if (s.won > 0 && st.street === 'show') say = `<span class="say allin" style="background:var(--gold);color:#221a05">+${short(s.won)}</span>`;
-    else if (s.out || s.away) say = '<span class="say out">자리비움</span>';
-    else if (s.last && s.in) say = `<span class="say ${s.last}">${SAY[s.last]}</span>`;
-    const bar = acting ? `<span class="bar ${st.bank ? 'bank' : ''}" style="animation-duration:${st.total}s;animation-delay:-${Math.max(0, st.total - left)}s"></span>` : '';
+    if (s.won > 0 && st.street === 'show') say = `<span class="say s-allin" style="background:var(--gold);color:#221a05">+${short(s.won)}</span>`;
+    else if (s.out || s.away) say = '<span class="say s-out">자리비움</span>';
+    else if (s.last && s.in) say = `<span class="say s-${s.last}">${SAY[s.last]}</span>`;
     const stack = s.allin && s.stack === 0 && s.in ? '올인' : chipsTxt(s.stack, st.bb);
     if (isMe) {
-      const cs = s.cards ? s.cards.map((c, k) => card(c, newHole ? 'new' : '', newHole ? `animation-delay:${k * 120}ms` : '')).join('') : '';
-      if (s.cards) T.dealt = true;
-      h += `<div class="${cls}" style="${pos}">${say}<div class="hc">${cs}</div><div class="pl"><small><span>${esc(s.name)}</span><i id="t-sec" class="num">${acting ? Math.ceil(left) + '초' : ''}</i></small><b class="num">${stack}</b>${bar}</div>
-        ${st.myhand && !s.fold ? `<span class="hn">${esc(st.myhand)}</span>` : ''}</div>`;
+      const cs = s.cards ? s.cards.map((c, k) => card(c, holeNew ? 'new' : '', holeNew ? `animation-delay:${k * 120}ms` : '')).join('') : '';
+      put('s' + i, cls, pos, `${say}<div class="hc">${cs}</div><div class="pl"><small><span>${esc(s.name)}</span><i id="t-sec" class="num"></i></small><b class="num">${stack}</b>${acting ? `<span class="bar ${st.bank ? 'bank' : ''}"></span>` : ''}</div>
+        ${st.myhand && !s.fold ? `<span class="hn">${esc(st.myhand)}</span>` : ''}`);
     } else {
-      let cards = '';
-      if (s.cards) cards = s.cards[0] === '' ? `<div class="mini">${card('')}${card('')}</div>` : `<div class="open">${s.cards.map(c => card(c)).join('')}</div>`;
-      h += `<div class="${cls}" style="${pos}">${say}${cards}${av(s.name, s.av)}${s.bot ? '<span class="ai">AI</span>' : ''}<div class="pl"><small>${esc(s.name)}</small><b class="num">${stack}</b>${bar}</div>
-        ${s.hname && st.street === 'show' ? `<span class="hn">${esc(s.hname)}</span>` : ''}</div>`;
+      const hidden = s.cards && s.cards[0] === '';
+      const open = s.cards && !hidden ? `<div class="open">${s.cards.map(c => card(c)).join('')}</div>` : '';
+      put('s' + i, cls, pos, `${say}${open}<div class="avw">${av(s.name, s.av)}${acting ? `<span class="ring ${st.bank ? 'bank' : ''}"></span>` : ''}${hidden ? `<div class="mini">${card('')}${card('')}</div>` : ''}${s.bot ? '<span class="ai">AI</span>' : ''}</div><div class="pl"><small>${esc(s.name)}</small><b class="num">${stack}</b></div>
+        ${s.hname && st.street === 'show' ? `<span class="hn">${esc(s.hname)}</span>` : ''}`);
     }
-    if (s.bet > 0) { const b = betPos(p, g); h += `<div class="bet num" style="left:${b.x}px;top:${b.y}px"><span class="coin"></span>${chipsTxt(s.bet, st.bb)}</div>`; }
+    if (acting) timers.push('s' + i);
+    if (s.bet > 0) { const b = betPos(p, g); put('b' + i, 'bet num', `left:${Math.round(b.x)}px;top:${Math.round(b.y)}px`, `<i class="chipi"></i>${chipsTxt(s.bet, st.bb)}`); }
   });
-  if (st.street && st.button >= 0 && st.seats[st.button]) { const d = betPos(seatPos(st, st.button, g), g); h += `<div class="dbtn" style="left:${d.dx}px;top:${d.dy}px">D</div>`; }
-  $('#t-dyn').innerHTML = h;
+  if (st.street && st.button >= 0 && st.seats[st.button]) { const d = betPos(seatPos(st, st.button, g), g); put('dbtn', 'dbtn', `left:${Math.round(d.dx)}px;top:${Math.round(d.dy)}px`, 'D'); }
+  const dyn = $('#t-dyn');
+  patch(dyn, items);
+  // 차례 타이머: 차례가 바뀔 때만 애니메이션을 새로 건다(다시 그려도 이어서 흐르게)
+  const tk = [st.hand, st.street, st.act, st.bank ? 1 : 0, st.total].join('|');
+  for (const k of timers) {
+    const e = dyn._m.get(k), t = e && e.querySelector('.ring, .bar');
+    if (t && t._k !== tk) {
+      t._k = tk; t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+      t.style.animationDuration = st.total + 's'; t.style.animationDelay = -Math.max(0, st.total - left) + 's';
+    }
+  }
+  const sec = $('#t-sec'); if (sec) sec.textContent = mine && st.act === st.me ? Math.ceil(left) + '초' : '';
   actRender(st, left);
 }
 function tableEvent(st, e) {
@@ -586,6 +623,7 @@ function presets(st) {
   return arr;
 }
 function actRender(st, left) {
+  // 액션바는 어떤 상태든 [윗줄 36px + 아랫줄 56px] 두 줄로 높이가 같다 → 테이블 크기가 흔들리지 않는다.
   const el = $('#t-act'); if (!el) return;
   const me = st.me, s = me >= 0 ? st.seats[me] : null, L = st.legal;
   const myTurn = !!(s && st.act === me && L);
@@ -593,46 +631,46 @@ function actRender(st, left) {
   if (key === S.actKey) return;
   S.actKey = key;
   const A = (cls, a, label, sub, extra = '') => `<a class="${cls}" data-a="${a}" ${extra}>${label}${sub ? `<small class="num">${sub}</small>` : ''}</a>`;
+  const note = t => `<div class="note">${t}</div>`;
   let h = '';
-  if (!s) h = `<div class="note">관전 중입니다</div><div class="acts">${A('g', 'tback', '로비로')}</div>`;
-  else if (s.out || (st.kind === 'tour' && s.away)) h = `<div class="note">자리비움 상태입니다${st.kind === 'cash' && s.stack === 0 ? ' · 칩이 없습니다' : ''}</div><div class="acts">${st.kind === 'cash' && s.stack === 0 ? A('r', 'addchips', '칩 채우기') : A('r', 'back', '게임에 복귀')}${st.kind === 'cash' ? A('g', 'leave', '나가기', '', `data-id="${st.id}"`) : ''}</div>`;
+  if (!s) h = note('관전 중입니다') + `<div class="acts">${A('g', 'tback', '로비로')}</div>`;
+  else if (s.out || (st.kind === 'tour' && s.away)) h = note(`자리비움 상태입니다${st.kind === 'cash' && s.stack === 0 ? ' · 칩이 없습니다' : ''}`) + `<div class="acts">${st.kind === 'cash' && s.stack === 0 ? A('r', 'addchips', '칩 채우기') : A('r', 'back', '게임에 복귀')}${st.kind === 'cash' ? A('g', 'leave', '나가기', '', `data-id="${st.id}"`) : ''}</div>`;
   else if (myTurn) {
     const anyBet = st.seats.some(x => x && x.bet > 0), rl = anyBet ? '레이즈' : '벳';
     const ps = L.raise ? presets(st) : [];
-    if (S.raise && S.raise.open) {
+    const open = !!(S.raise && S.raise.open), sel = S.raise ? S.raise.amt : 0;
+    const pre = ps.length ? `<div class="pre">${ps.map(p => `<a class="${p[1] === sel ? 'on' : ''}" data-a="${open ? 'rset' : 'rpick'}" data-v="${p[1]}">${p[0]}</a>`).join('')}</div>`
+      : note(L.check ? '체크하거나 폴드할 수 있습니다' : '콜하거나 폴드할 수 있습니다');
+    if (open) {
       const a = S.raise.amt, step = Math.max(1, st.sb);
-      h = `<div class="rz"><a class="pm" data-a="rstep" data-d="-1">−</a><input type="range" id="t-range" min="${L.min}" max="${L.max}" step="${step}" value="${a}" style="--p:${L.max > L.min ? (a - L.min) / (L.max - L.min) * 100 : 100}%"><a class="pm" data-a="rstep" data-d="1">+</a>
-        <div class="box num"><span id="t-ramt">${fmt(a)}</span><small id="t-rsub">${rsub(st, a)}</small></div></div>
-        <div class="pre">${ps.map(p => `<a class="${p[1] === a ? 'on' : ''}" data-a="rset" data-v="${p[1]}">${p[0]}</a>`).join('')}</div>
-        <div class="acts">${A('f', 'rcancel', '취소')}<a class="r" style="flex:2" data-a="rgo"><span id="t-rlab">${a >= L.max ? '올인' : rl + ' 확정'}</span><small class="num" id="t-rgo">${fmt(a)}</small></a></div>`;
+      h = pre + `<div class="acts">${A('f', 'rcancel', '취소')}<div class="rzc"><div class="amt"><a class="pm" data-a="rstep" data-d="-1">−</a><b class="num" id="t-ramt">${fmt(a)}</b><a class="pm" data-a="rstep" data-d="1">+</a></div>
+        <input type="range" id="t-range" min="${L.min}" max="${L.max}" step="${step}" value="${a}" style="--p:${L.max > L.min ? (a - L.min) / (L.max - L.min) * 100 : 100}%"></div>
+        <a class="r" data-a="rgo"><span id="t-rlab">${a >= L.max ? '올인' : rl}</span><small class="num" id="t-rgo">${rsub(st, a)}</small></a></div>`;
     } else {
-      const sel = S.raise ? S.raise.amt : 0;
-      h = (ps.length ? `<div class="pre">${ps.map(p => `<a class="${p[1] === sel ? 'on' : ''}" data-a="rpick" data-v="${p[1]}">${p[0]}</a>`).join('')}</div>` : '') +
-        `<div class="acts">${A('f', 'fold', S.foldArm === st.hand ? '한 번 더' : '폴드', S.foldArm === st.hand ? '체크가 가능합니다' : '')}` +
+      h = pre + `<div class="acts">${A('f', 'fold', S.foldArm === st.hand ? '한 번 더' : '폴드', S.foldArm === st.hand ? '체크 가능' : '')}` +
         (L.check ? A('c', 'check', '체크') : A('c', 'call', L.call >= s.stack ? '올인 콜' : '콜', chipsTxt(L.call, st.bb))) +
         (L.raise ? (sel ? A('r', 'rgo', sel >= L.max ? '올인' : rl, chipsTxt(sel, st.bb)) : A('r', 'ropen', rl, '금액 선택')) : '') + '</div>';
     }
   } else if (s.in && !s.fold && !s.allin && st.street && st.street !== 'show') {
     const maxBet = Math.max(...st.seats.map(x => x ? x.bet : 0)), call = Math.min(s.stack, maxBet - s.bet);
     const p = S.pre && S.pre.table === st.id && S.pre.hand === st.hand ? S.pre : null;
-    h = `<div class="note">상대의 액션을 기다리는 중 · 미리 예약할 수 있습니다</div><div class="pre" style="margin:0">
-      <a class="${p && p.type === 'cf' ? 'on' : ''}" data-a="pre" data-type="cf">${call > 0 ? '폴드' : '체크/폴드'} 예약</a>
-      ${call > 0 ? `<a class="${p && p.type === 'call' ? 'on' : ''}" data-a="pre" data-type="call" data-amt="${call}">콜 ${chipsTxt(call, st.bb)} 예약</a>` : ''}</div>`;
+    h = note('상대 차례입니다 · 미리 골라 둘 수 있습니다') + `<div class="acts">${A('t' + (p && p.type === 'cf' ? ' on' : ''), 'pre', call > 0 ? '폴드' : '체크/폴드', '', 'data-type="cf"')}` +
+      (call > 0 ? A('t' + (p && p.type === 'call' ? ' on' : ''), 'pre', '콜 ' + chipsTxt(call, st.bb), '', `data-type="call" data-amt="${call}"`) : '') + '</div>';
   } else {
     const n = st.seats.filter(Boolean).length;
     const msg = s.allin && s.in && st.street !== 'show' ? '올인 — 결과를 기다리는 중' : st.street === 'show' ? '핸드 종료' : s.in && s.fold ? '폴드했습니다 · 다음 핸드를 기다리는 중' : !st.street ? (n < 2 ? '상대를 기다리는 중…' : '곧 시작합니다') : '다음 핸드부터 참여합니다';
-    h = `<div class="note">${msg}</div><div class="acts">${A('g', 'sitout', '자리비움')}${st.kind === 'cash' ? A('g', 'addchips', '칩 추가') + A('g', 'leave', '나가기', '', `data-id="${st.id}"`) : A('g', 'tourpage', '대회 정보', '', `data-id="${st.tour ? st.tour.id : ''}"`)}</div>`;
+    h = note(msg) + `<div class="acts">${A('g', 'sitout', '자리비움')}${st.kind === 'cash' ? A('g', 'addchips', '칩 추가') + A('g', 'leave', '나가기', '', `data-id="${st.id}"`) : A('g', 'tourpage', '대회 정보', '', `data-id="${st.tour ? st.tour.id : ''}"`)}</div>`;
   }
   el.className = 'in2' + (S.raise && S.raise.open && myTurn ? ' rzmode' : '');
   el.innerHTML = h;
 }
-function rsub(st, a) { const s = st.seats[st.me], L = st.legal; if (a >= L.max) return '올인'; const base = st.pot + L.call; return (Math.round(a / st.bb * 10) / 10) + ' BB' + (base > 0 ? ' · 팟의 ' + Math.round((a - s.bet - L.call) / base * 100) + '%' : ''); }
+function rsub(st, a) { const s = st.seats[st.me], L = st.legal; if (a >= L.max) return '올인'; const base = st.pot + L.call; return base > 0 ? '팟 ' + Math.round((a - s.bet - L.call) / base * 100) + '%' : (Math.round(a / st.bb * 10) / 10) + 'BB'; }
 function setRaise(v) {
   const T = S.tables[S.tid]; if (!T || !T.st.legal || !S.raise) return;
   const L = T.st.legal; v = Math.max(L.min, Math.min(L.max, Math.round(v))); S.raise.amt = v;
   const r = $('#t-range'); if (r) { r.value = v; r.style.setProperty('--p', (L.max > L.min ? (v - L.min) / (L.max - L.min) * 100 : 100) + '%'); }
   const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
-  set('#t-ramt', fmt(v)); set('#t-rgo', fmt(v)); set('#t-rsub', rsub(T.st, v)); set('#t-rlab', v >= L.max ? '올인' : (T.st.seats.some(x => x && x.bet > 0) ? '레이즈' : '벳') + ' 확정');
+  set('#t-ramt', fmt(v)); set('#t-rgo', rsub(T.st, v)); set('#t-rlab', v >= L.max ? '올인' : (T.st.seats.some(x => x && x.bet > 0) ? '레이즈' : '벳'));
   S.actKey = '';
 }
 document.addEventListener('input', e => {
@@ -731,6 +769,8 @@ document.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.install = e; });
+// 아이폰 사파리는 user-scalable=no 를 무시한다 → 테이블 화면에서 두 손가락 확대를 막는다.
+document.addEventListener('gesturestart', e => { if (cur().name === 'table') e.preventDefault(); });
 
 /* ---------- 시계 ---------- */
 function tickClock() {
