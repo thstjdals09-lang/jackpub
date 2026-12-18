@@ -675,7 +675,7 @@ function actRender(st, left) {
       const a = S.raise.amt, step = Math.max(1, st.sb);
       h = chips('fl') + `<div class="rzs"><a class="pm" data-a="rstep" data-d="-1">−</a>
         <input type="range" id="t-range" min="${L.min}" max="${L.max}" step="${step}" value="${a}" style="--p:${L.max > L.min ? (a - L.min) / (L.max - L.min) * 100 : 100}%"><a class="pm" data-a="rstep" data-d="1">+</a></div>
-        <div class="acts">${A('x', 'rcancel', '취소')}<label class="rin"><input id="t-rin" class="num" inputmode="numeric" autocomplete="off" maxlength="12" value="${a}"><small class="num" id="t-rgo">${rsub(st, a)}</small></label>
+        <div class="acts">${A('x', 'rcancel', '취소')}<label class="rin"><input id="t-rin" class="num" inputmode="${bbOn(st) ? 'decimal' : 'numeric'}" autocomplete="off" maxlength="12" value="${rinVal(st, a)}"><small class="num" id="t-rgo">${rsub(st, a)}</small></label>
         <a class="r" data-a="rgo"><span id="t-rlab">${a >= L.max ? '올인' : rl}</span><small class="num" id="t-ramt">${chipsTxt(a, st.bb)}</small></a></div>`;
     } else {
       h = (ps.length ? chips('') : note(L.check ? '체크하거나 폴드할 수 있습니다' : '콜하거나 폴드할 수 있습니다')) +
@@ -698,7 +698,11 @@ function actRender(st, left) {
   el.className = 'in2' + (S.raise && S.raise.open && myTurn ? ' rzmode' : '');
   el.innerHTML = h;
 }
-function rsub(st, a) { const s = st.seats[st.me], L = st.legal; if (a >= L.max) return '올인'; const base = st.pot + L.call; return base > 0 ? '팟 ' + Math.round((a - s.bet - L.call) / base * 100) + '%' : (Math.round(a / st.bb * 10) / 10) + 'BB'; }
+// BB 표시를 켜면 금액 입력칸도 BB 단위로 보여 주고 BB 단위로 받는다 (예: 2.5 → 2.5BB)
+const bbOn = st => !!(S.set.bb && st.bb);
+const rinVal = (st, v) => bbOn(st) ? String(Math.round(v / st.bb * 100) / 100) : String(v);
+const rinParse = (st, t) => bbOn(st) ? Math.round((parseFloat(t.replace(/[^\d.]/g, '')) || 0) * st.bb) : +t.replace(/\D/g, '');
+function rsub(st, a) { const s = st.seats[st.me], L = st.legal, u = bbOn(st) ? 'BB · ' : ''; if (a >= L.max) return u + '올인'; const base = st.pot + L.call; return base > 0 ? u + '팟 ' + Math.round((a - s.bet - L.call) / base * 100) + '%' : (Math.round(a / st.bb * 10) / 10) + 'BB'; }
 function setRaise(v, typing) {
   // typing: 숫자를 직접 치는 중 — 입력칸은 건드리지 않고(최소 금액 보정은 입력이 끝난 뒤) 나머지만 맞춘다
   const T = S.tables[S.tid]; if (!T || !T.st.legal || !S.raise) return;
@@ -706,14 +710,14 @@ function setRaise(v, typing) {
   const sv = Math.max(L.min, v);
   const r = $('#t-range'); if (r) { r.value = sv; r.style.setProperty('--p', (L.max > L.min ? (sv - L.min) / (L.max - L.min) * 100 : 100) + '%'); }
   const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
-  const inp = $('#t-rin'); if (inp && !typing) inp.value = v;
+  const inp = $('#t-rin'); if (inp && !typing) inp.value = rinVal(T.st, v);
   set('#t-ramt', chipsTxt(sv, T.st.bb)); set('#t-rgo', rsub(T.st, sv)); set('#t-rlab', sv >= L.max ? '올인' : (T.st.seats.some(x => x && x.bet > 0) ? '레이즈' : '벳'));
   S.actKey = '';
 }
-document.addEventListener('change', e => { if (e.target.id === 't-rin') setRaise(+e.target.value.replace(/\D/g, '')); });
+document.addEventListener('change', e => { if (e.target.id === 't-rin' && S.tables[S.tid]) setRaise(rinParse(S.tables[S.tid].st, e.target.value)); });
 document.addEventListener('input', e => {
   if (e.target.id === 't-range') setRaise(+e.target.value);
-  if (e.target.id === 't-rin') setRaise(+e.target.value.replace(/\D/g, ''), true);
+  if (e.target.id === 't-rin' && S.tables[S.tid]) setRaise(rinParse(S.tables[S.tid].st, e.target.value), true);
   if (e.target.id === 'buyr' && S.buy) { const v = +e.target.value, r = e.target; S.buy.amt = v; r.style.setProperty('--p', (r.max > r.min ? (v - r.min) / (r.max - r.min) * 100 : 100) + '%'); $('#buyamt').innerHTML = `${fmt(v)}<small>${Math.round(v / S.buy.bb)} BB</small>`; }
 });
 function act(a, amt) { const T = S.tables[S.tid]; if (!T) return; S.raise = null; S.actKey = ''; send({ t: 'act', table: S.tid, a, amt, hand: T.st.hand }); }
@@ -778,7 +782,7 @@ const ACT = {
   ropen() { const T = S.tables[S.tid]; if (!T || !T.st.legal) return; S.raise = { open: true, amt: T.st.legal.min }; S.actKey = ''; actRender(T.st, 0); },
   rpick(d) { const T = S.tables[S.tid]; if (!T) return; const v = +d.v; S.raise = S.raise && S.raise.amt === v ? null : { open: false, amt: v }; S.actKey = ''; actRender(T.st, 0); },
   rset(d) { setRaise(+d.v); const T = S.tables[S.tid]; if (T) actRender(T.st, 0); },
-  rstep(d) { const T = S.tables[S.tid]; if (T && S.raise) setRaise(S.raise.amt + (+d.d) * T.st.bb); },
+  rstep(d) { const T = S.tables[S.tid]; if (T && S.raise) setRaise(S.raise.amt + (+d.d) * (bbOn(T.st) ? T.st.bb / 2 : T.st.bb)); },
   rcancel() { const T = S.tables[S.tid]; S.raise = null; S.actKey = ''; if (T) actRender(T.st, 0); },
   rgo() { const T = S.tables[S.tid], L = T && T.st.legal; if (S.raise && L) act('raise', Math.max(L.min, Math.min(L.max, S.raise.amt))); },
   rabbit() { send({ t: 'rabbit', table: S.tid }); },
