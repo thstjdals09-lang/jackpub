@@ -84,6 +84,7 @@ function onMsg(m) {
     case 'table': onTable(m.s, m.ev || []); break;
     case 'tour': S.tour = m.d; if (r.name === 'tour' && r.arg === m.d.id) render(); break;
     case 'toast': toast(m.msg); break;
+    case 'hud': if (r.name === 'table' && m.d.table === S.tid) openSheet(hudHtml(m.d)); break;
     case 'err': toast(m.msg, true); break;
     case 'joined': closeSheet(); go('table/' + m.table); break;
     case 'left':
@@ -121,7 +122,7 @@ function loadHistory() { api('/api/history').then(d => { S.hist = d.hands || [];
 function loadStats() { api('/api/stats').then(d => { if (d.ok) { S.stats = d.stats; S.rank = d.ranking; if (['history', 'my'].includes(cur().name)) render(); } }); }
 
 /* ---------- 그리기 ---------- */
-const NAV = [['lobby', '로비', 'home'], ['tours', '토너먼트', 'cup'], ['cash', '캐시', 'chip'], ['history', '기록', 'list'], ['my', 'MY', 'me']];
+const NAV = [['lobby', '로비', 'home'], ['tours', '토너먼트', 'cup'], ['cash', 'NLH', 'chip'], ['history', '기록', 'list'], ['my', 'MY', 'me']];
 function render() {
   const r = cur();
   const authed = !!S.token;
@@ -144,7 +145,7 @@ function render() {
 /* ---------- 로그인 ---------- */
 function authHtml() {
   const reg = S.authMode === 'reg';
-  return `<div class="auth"><div class="logo"><img src="img/logo.svg" alt="JACKPUB"><b>ONLINE</b><span>토너먼트 · 캐시 게임 · 싯앤고</span></div>
+  return `<div class="auth"><div class="logo"><img src="img/logo.svg" alt="JACKPUB"><b>ONLINE</b><span>토너먼트 · NLH · 싯앤고</span></div>
   <form class="box" id="authf" onsubmit="return false">
     <h2>${reg ? 'Join' : 'Login'}<i>.</i></h2>
     <input class="in" name="login_id" placeholder="ID" autocomplete="username" autocapitalize="off" maxlength="20">
@@ -209,7 +210,7 @@ function myCards() {
     const T = S.tables[tb.id], st = T && T.st, s = st && st.me >= 0 ? st.seats[st.me] : null;
     const turn = st && st.act === st.me && st.me >= 0;
     h += `<a class="mine" href="#/table/${tb.id}"><span class="tag o">${tb.kind === 'tour' ? '내 대회 · 플레이 중' : '내 테이블'}</span>${turn ? ' <span class="tag g">내 차례</span>' : ''}
-      <b>${esc(tb.name)}</b><div class="ln"><span>${st && st.tour ? `순위 <b style="display:inline;color:var(--tx)" class="num">${st.tour.rank}</b> / ${st.tour.alive}` : (tb.kind === 'cash' ? '캐시 게임' : '')}</span>
+      <b>${esc(tb.name)}</b><div class="ln"><span>${st && st.tour ? `순위 <b style="display:inline;color:var(--tx)" class="num">${st.tour.rank}</b> / ${st.tour.alive}` : (tb.kind === 'cash' ? 'NLH' : '')}</span>
       <span>${s ? '스택 ' + fmt(s.stack) : ''}</span><i>테이블로 ›</i></div></a>`;
   }
   return h;
@@ -227,14 +228,14 @@ function lobbyHtml() {
   const hero = feat ? `<div class="hero">${art}${hbar}<small>${dayLabel(feat.start)} ${hm(feat.start)} · ${feat.late_levels ? `레이트 레지 Lv.${feat.late_levels}까지` : '레이트 레지 없음'}</small>
       <h1>${esc(feat.name)}</h1><div class="gtd num">${fmt(feat.gtd || feat.pool)}<i>GTD</i></div>
       <div class="cta"><a class="btn p sm" href="#/tour/${feat.id}">등록하기</a><a class="btn s sm" href="#/tour/${feat.id}">대회 정보</a><div class="cnt">시작까지<b class="num" data-cd="${feat.start}"></b></div></div></div>`
-    : `<div class="hero">${art}${hbar}<small>JACKPUB ONLINE</small><h1>지금 바로 플레이</h1><div class="gtd">캐시 게임 · 싯앤고 상시 진행</div></div>`;
+    : `<div class="hero">${art}${hbar}<small>JACKPUB ONLINE</small><h1>지금 바로 플레이</h1><div class="gtd">NLH · 싯앤고 상시 진행</div></div>`;
   return `<div class="cols"><div>${hero}${pcardHtml()}
     <div class="modes">
       <a data-a="quick"><em>♠</em>빠른 참가<i>›</i></a>
-      <a href="#/cash"><em>♦</em>캐시 게임<i>›</i></a>
+      <a href="#/cash"><em>♦</em>NLH<i>›</i></a>
       <a data-a="filter" data-f="sng"><em>♣</em>싯앤고<i>›</i></a>
     </div>
-    <div class="livebar num"><span>${fmt(L.playing)}명 플레이 중</span><i>대회 진행 ${run} · 등록 ${regn}</i><i>캐시 ${ct} 테이블</i><i>싯앤고 대기 ${sngWait}명</i></div></div>
+    <div class="livebar num"><span>${fmt(L.playing)}명 플레이 중</span><i>대회 진행 ${run} · 등록 ${regn}</i><i>NLH ${ct} 테이블</i><i>싯앤고 대기 ${sngWait}명</i></div></div>
   <div>${myCards()}<div class="sec"><h3>다가오는 대회</h3><a href="#/tours"><span>전체 일정 ›</span></a></div>
     ${open.map(tourRow).join('') || '<div class="empty">곧 새 대회가 열립니다.</div>'}</div></div>`;
 }
@@ -303,7 +304,7 @@ function tourHtml(id) {
 function cashHtml() {
   const n = S.cashN;
   const rows = S.lobby.cash.filter(c => c.n === n);
-  return `${barHtml('캐시 게임')}
+  return `${barHtml('NLH')}
     <div class="chips"><a class="chip ${n === 8 ? 'on' : ''}" data-a="cashn" data-n="8">NLH 8인</a><a class="chip ${n === 6 ? 'on' : ''}" data-a="cashn" data-n="6">NLH 6인</a></div>
     ${myCards()}<div class="stakes">${rows.map(c => `<div class="stake" data-a="buyin" data-id="${c.id}"><div class="bb"><b class="num">${short(c.sb)}/${short(c.bb)}</b><small>${c.label}</small></div>
       <div class="mid">바이인 <i class="num">${fmt(c.min)}–${fmt(c.max)}</i><br>${c.tables} 테이블 · ${c.players}명${c.avg ? ` · 평균 팟 <i class="num">${fmt(c.avg)}</i>` : ''}</div><div class="go">입장</div></div>`).join('')}</div>
@@ -367,16 +368,16 @@ function historyHtml() {
   const xy = pts.map((v, i) => `${pts.length > 1 ? i / (pts.length - 1) * 320 : 160} ${76 - (v - lo) / span * 68}`);
   const col = total >= 0 ? '#4ade80' : '#ff6b6b';
   const graph = pts.length ? `<svg viewBox="0 0 320 84" style="width:100%;margin-top:8px"><path d="M0 ${76 - (0 - lo) / span * 68}H320" stroke="#ffffff18" stroke-dasharray="3 4"/>
-      <path d="M${pts.length > 1 ? xy.join(' L') : '0 ' + xy[0].split(' ')[1] + ' L320 ' + xy[0].split(' ')[1]}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/></svg>` : '<div class="empty" style="padding:18px 0">최근 7일간 캐시 게임 기록이 없습니다.</div>';
+      <path d="M${pts.length > 1 ? xy.join(' L') : '0 ' + xy[0].split(' ')[1] + ' L320 ' + xy[0].split(' ')[1]}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/></svg>` : '<div class="empty" style="padding:18px 0">최근 7일간 NLH 기록이 없습니다.</div>';
   const list = hs == null ? '<div class="empty">불러오는 중…</div>' : hs.length ? hs.map(h => {
     const cs = h.hole ? h.hole.split(' ') : [];
-    return `<a class="hh" href="#/hand/${h.id}"><div class="cs">${cs.map(c => card(c)).join('')}</div><div class="mid"><b>${esc(h.summary || '핸드')}</b><small>${h.kind === 'cash' ? '캐시' : '토너먼트'} · ${ago(h.at)}</small></div>
+    return `<a class="hh" href="#/hand/${h.id}"><div class="cs">${cs.map(c => card(c)).join('')}</div><div class="mid"><b>${esc(h.summary || '핸드')}</b><small>${h.kind === 'cash' ? 'NLH' : '토너먼트'} · ${ago(h.at)}</small></div>
       <div class="pl num ${h.net > 0 ? 'pos' : h.net < 0 ? 'neg' : ''}">${h.net > 0 ? '+' : ''}${fmt(h.net)}</div></a>`;
-  }).join('') : '<div class="empty">아직 플레이한 핸드가 없습니다.<br>캐시 게임이나 싯앤고에 참가해 보세요.</div>';
+  }).join('') : '<div class="empty">아직 플레이한 핸드가 없습니다.<br>NLH나 싯앤고에 참가해 보세요.</div>';
   const res = (st.results || []).slice(0, 6).map(r => `<div class="kv"><span>${esc(r.name || r.id)}</span><b class="num">${r.place}위${r.entries ? ' / ' + r.entries : ''}${r.prize ? ' · +' + fmt(r.prize) : ''}</b></div>`).join('');
   return `${barHtml('기록')}<div class="cols"><div>${profHtml()}
     <div class="stats num"><div><b>${fmt(st.hands)}</b><small>핸드</small></div><div><b>${pct('vpip')}</b><small>VPIP</small></div><div><b>${pct('pfr')}</b><small>PFR</small></div><div><b>${st.itm || 0}회</b><small>입상</small></div></div>
-    <div class="graph"><div class="gh"><span>최근 7일 캐시 손익</span><b class="num ${total >= 0 ? 'pos' : 'neg'}">${total > 0 ? '+' : ''}${fmt(total)}</b></div>${graph}</div>
+    <div class="graph"><div class="gh"><span>최근 7일 NLH 손익</span><b class="num ${total >= 0 ? 'pos' : 'neg'}">${total > 0 ? '+' : ''}${fmt(total)}</b></div>${graph}</div>
     ${res ? `<div class="sec"><h3>대회 성적</h3><span>최근</span></div>${res}` : ''}</div>
     <div><div class="sec"><h3>핸드 기록</h3><span>최근 40개</span></div>${list}</div></div>`;
 }
@@ -445,6 +446,8 @@ function onTable(st, evs) {
     const p = S.pre; S.pre = null;
     if (p.type === 'cf') { send({ t: 'act', table: st.id, a: st.legal.check ? 'check' : 'fold', hand: st.hand }); return; }
     if (p.type === 'call' && st.legal.call === p.amt) { send({ t: 'act', table: st.id, a: 'call', hand: st.hand }); return; }
+    if (p.type === 'check' && st.legal.check) { send({ t: 'act', table: st.id, a: 'check', hand: st.hand }); return; }
+    if (p.type === 'any') { send({ t: 'act', table: st.id, a: st.legal.check ? 'check' : 'call', hand: st.hand }); return; }
   }
   if (S.pre && S.pre.table === st.id && S.pre.hand !== st.hand) S.pre = null;
   if (myTurn && !prevAct) { buzz(); if (S.tid !== st.id) toast('다른 테이블에서 내 차례입니다.'); }
@@ -562,15 +565,18 @@ function tableRender() {
   const tnow = performance.now(), left = Math.max(0, (st.left || 0) - (tnow - T.at) / 1000);
   if (T.hk !== st.hand) { T.hk = st.hand; T.bn = 0; T.bnFrom = 0; T.bnAt = 0; T.dealtAt = 0; S.foldArm = 0; }
   // 새로 깔린 카드만 0.7초 동안 'new'. 그 사이에 다시 그려도 HTML이 같아서 애니메이션이 끊기지 않는다.
-  if (st.board.length > T.bn) { T.bnFrom = T.bn; T.bnAt = tnow; }
-  T.bn = st.board.length;
+  const full = st.rabbit ? st.board.concat(st.rabbit) : st.board;       // 래빗 헌팅으로 공개된 카드는 보드 뒤에 이어 붙인다
+  if (full.length > T.bn) { T.bnFrom = T.bn; T.bnAt = tnow; }
+  T.bn = full.length;
   const boardNew = tnow - T.bnAt < 700;
   const mine = st.me >= 0 ? st.seats[st.me] : null;
   if (mine && mine.cards && !T.dealtAt) T.dealtAt = tnow;
   const holeNew = !!T.dealtAt && tnow - T.dealtAt < 700;
   const items = [], put = (k, c, s, h) => items.push({ k, c, s, h });
-  if (st.board.length) put('comm', 'comm', '', [0, 1, 2, 3, 4].map(i => !st.board[i] ? card(null) : boardNew && i >= T.bnFrom ? card(st.board[i], 'new', `animation-delay:${(i - T.bnFrom) * 90}ms`) : card(st.board[i])).join(''));
+  const rbc = i => i >= st.board.length ? 'rb ' : '';
+  if (full.length) put('comm', 'comm', '', [0, 1, 2, 3, 4].map(i => !full[i] ? card(null) : boardNew && i >= T.bnFrom ? card(full[i], rbc(i) + 'new', `animation-delay:${(i - T.bnFrom) * 90}ms`) : card(full[i], rbc(i))).join(''));
   else if (!st.street) put('wait', 'wait', '', st.seats.filter(Boolean).length < 2 ? '상대를 기다리는 중…' : '곧 다음 핸드가 시작됩니다');
+  if (st.canrabbit) put('rbb', 'rbb', `top:calc(42% + ${Math.round(g.sw * 0.55 * 0.7 + 12)}px)`, '<a data-a="rabbit">🐇 래빗 헌팅</a>');
   if (st.pot > 0) put('pot', 'pot', `top:calc(42% + ${Math.round(g.sw * 0.55 * 0.7 + 10)}px)`, `<span><i class="chipi"></i>팟<b class="num">${chipsTxt(st.pot, st.bb)}</b></span>`);
   if (st.street === 'show' && st.winners.length) {
     const w = st.winners[0], names = w.seats.map(i => st.seats[i] ? st.seats[i].name : '').join(', ');
@@ -591,12 +597,12 @@ function tableRender() {
     const stack = s.allin && s.stack === 0 && s.in ? '올인' : chipsTxt(s.stack, st.bb);
     if (isMe) {
       const cs = s.cards ? s.cards.map((c, k) => card(c, holeNew ? 'new' : '', holeNew ? `animation-delay:${k * 120}ms` : '')).join('') : '';
-      put('s' + i, cls, pos, `${say}<div class="hc">${cs}</div><div class="pl"><small><span>${esc(s.name)}</span><i id="t-sec" class="num"></i></small><b class="num">${stack}</b>${acting ? `<span class="bar ${st.bank ? 'bank' : ''}"></span>` : ''}</div>
+      put('s' + i, cls, pos, `${say}<div class="hc">${cs}</div><div class="pl" data-a="hud" data-seat="${i}"><small><span>${esc(s.name)}</span><i id="t-sec" class="num"></i></small><b class="num">${stack}</b>${acting ? `<span class="bar ${st.bank ? 'bank' : ''}"></span>` : ''}</div>
         ${st.myhand && !s.fold ? `<span class="hn">${esc(st.myhand)}</span>` : ''}`);
     } else {
       const hidden = s.cards && s.cards[0] === '';
       const open = s.cards && !hidden ? `<div class="open">${s.cards.map(c => card(c)).join('')}</div>` : '';
-      put('s' + i, cls, pos, `${say}${open}<div class="avw">${av(s.name, s.av)}${acting ? `<span class="ring ${st.bank ? 'bank' : ''}"></span>` : ''}${hidden ? `<div class="mini">${card('')}${card('')}</div>` : ''}${s.bot ? '<span class="ai">AI</span>' : ''}</div><div class="pl"><small>${esc(s.name)}</small><b class="num">${stack}</b></div>
+      put('s' + i, cls, pos, `${say}${open}<div class="avw" data-a="hud" data-seat="${i}">${av(s.name, s.av)}${acting ? `<span class="ring ${st.bank ? 'bank' : ''}"></span>` : ''}${hidden ? `<div class="mini">${card('')}${card('')}</div>` : ''}${s.bot ? '<span class="ai">AI</span>' : ''}</div><div class="pl" data-a="hud" data-seat="${i}"><small>${esc(s.name)}</small><b class="num">${stack}</b></div>
         ${s.hname && st.street === 'show' ? `<span class="hn">${esc(s.hname)}</span>` : ''}`);
     }
     if (acting) timers.push('s' + i);
@@ -624,7 +630,17 @@ function tableEvent(st, e) {
     d.className = 'bubble' + (e.t === 'emo' ? ' e' : ''); d.textContent = e.t === 'emo' ? e.e : e.text; d.style.left = p.x + 'px'; d.style.top = p.y + 'px';
     $('#t-fx').appendChild(d); setTimeout(() => d.remove(), 2600);
   } else if (e.t === 'level') toast(`레벨 ${e.level} · 블라인드 ${fmt(e.sb)}/${fmt(e.bb)}${e.ante ? ' · 앤티 ' + fmt(e.ante) : ''}`);
+  else if (e.t === 'rabbit') { const n = st.seats[e.seat]; toast(`🐇 ${n ? n.name + ' 님이 ' : ''}래빗 헌팅`); }
   else if (e.t === 'bust') toast(`${e.name} 탈락 (${e.place}위)${e.prize ? ' · 상금 ' + fmt(e.prize) : ''}`);
+}
+function hudHtml(d) {
+  // 허드: 상대(또는 나)의 플레이 성향 통계
+  const v = (x, u = '%') => x == null ? '–' : x + u;
+  const it = (k, val, tip) => `<div><small>${k}</small><b class="num">${val}</b><i>${tip}</i></div>`;
+  return `<div class="hudh">${av(d.name, d.av)}<div><b>${esc(d.name)}</b><small>${d.bot ? '<span class="tag n">AI</span>' : tierIc(d.tier) + esc(d.tier || '')} · 스택 <span class="num">${fmt(d.stack)}</span></small></div><span class="hn2 num">${fmt(d.hands)}<small>핸드</small></span></div>
+    <div class="hudg">${it('VPIP', v(d.vpip), '참여율')}${it('PFR', v(d.pfr), '프리플랍 레이즈')}${it('3BET', v(d.tb), '3벳')}${it('AF', v(d.af, ''), '공격성')}
+      ${it('WTSD', v(d.wtsd), '쇼다운 진출')}${it('W$SD', v(d.wsd), '쇼다운 승률')}${it('WIN', v(d.win), '핸드 승률')}${it('성향', d.hands < 20 || d.vpip == null ? '–' : (d.vpip >= 35 ? '루즈' : d.vpip <= 18 ? '타이트' : '보통') + (d.af != null && d.af >= 2 ? '·공격' : d.af != null && d.af < 1 ? '·수비' : ''), '플레이 스타일')}</div>
+    ${d.hands < 20 ? '<p>아직 핸드 수가 적어 수치가 정확하지 않습니다.</p>' : ''}`;
 }
 function presets(st) {
   const L = st.legal, s = st.seats[st.me], maxBet = Math.max(...st.seats.map(x => x ? x.bet : 0));
@@ -636,12 +652,13 @@ function presets(st) {
   return arr;
 }
 function actRender(st, left) {
-  // 액션바는 어떤 상태든 [윗줄 36px + 아랫줄 56px] 두 줄로 높이가 같다 → 테이블 크기가 흔들리지 않는다.
+  // 액션바는 어떤 상태든 [윗줄 + 아랫줄] 두 줄로 높이가 같다 → 테이블 크기가 흔들리지 않는다.
   const el = $('#t-act'); if (!el) return;
   const me = st.me, s = me >= 0 ? st.seats[me] : null, L = st.legal;
   const myTurn = !!(s && st.act === me && L);
   const key = JSON.stringify([st.id, st.hand, st.street, me, myTurn, L, S.raise, s && [s.out, s.away, s.in, s.fold, s.allin, s.stack === 0], S.pre, S.foldArm === st.hand, st.pot, S.set.bb]);
   if (key === S.actKey) return;
+  if (myTurn && document.activeElement && document.activeElement.id === 't-rin') return;      // 금액을 직접 입력하는 중에는 다시 그리지 않는다
   S.actKey = key;
   const A = (cls, a, label, sub, extra = '') => `<a class="${cls}" data-a="${a}" ${extra}>${label}${sub ? `<small class="num">${sub}</small>` : ''}</a>`;
   const note = t => `<div class="note">${t}</div>`;
@@ -652,23 +669,27 @@ function actRender(st, left) {
     const anyBet = st.seats.some(x => x && x.bet > 0), rl = anyBet ? '레이즈' : '벳';
     const ps = L.raise ? presets(st) : [];
     const open = !!(S.raise && S.raise.open), sel = S.raise ? S.raise.amt : 0;
-    const pre = ps.length ? `<div class="pre">${ps.map(p => `<a class="${p[1] === sel ? 'on' : ''}" data-a="${open ? 'rset' : 'rpick'}" data-v="${p[1]}">${p[0]}</a>`).join('')}</div>`
-      : note(L.check ? '체크하거나 폴드할 수 있습니다' : '콜하거나 폴드할 수 있습니다');
+    // 금액 버튼: 위에는 크기(1/2 팟 등), 아래에는 실제로 나가는 금액
+    const chips = cls => `<div class="pre ${cls}">${ps.map(p => `<a class="${p[1] === sel ? 'on' : ''}" data-a="${open ? 'rset' : 'rpick'}" data-v="${p[1]}"><b>${p[0]}</b><small class="num">${chipsTxt(p[1], st.bb)}</small></a>`).join('')}</div>`;
     if (open) {
       const a = S.raise.amt, step = Math.max(1, st.sb);
-      h = pre + `<div class="acts">${A('f', 'rcancel', '취소')}<div class="rzc"><div class="amt"><a class="pm" data-a="rstep" data-d="-1">−</a><b class="num" id="t-ramt">${fmt(a)}</b><a class="pm" data-a="rstep" data-d="1">+</a></div>
-        <input type="range" id="t-range" min="${L.min}" max="${L.max}" step="${step}" value="${a}" style="--p:${L.max > L.min ? (a - L.min) / (L.max - L.min) * 100 : 100}%"></div>
-        <a class="r" data-a="rgo"><span id="t-rlab">${a >= L.max ? '올인' : rl}</span><small class="num" id="t-rgo">${rsub(st, a)}</small></a></div>`;
+      h = chips('fl') + `<div class="rzs"><a class="pm" data-a="rstep" data-d="-1">−</a>
+        <input type="range" id="t-range" min="${L.min}" max="${L.max}" step="${step}" value="${a}" style="--p:${L.max > L.min ? (a - L.min) / (L.max - L.min) * 100 : 100}%"><a class="pm" data-a="rstep" data-d="1">+</a></div>
+        <div class="acts">${A('x', 'rcancel', '취소')}<label class="rin"><input id="t-rin" class="num" inputmode="numeric" autocomplete="off" maxlength="12" value="${a}"><small class="num" id="t-rgo">${rsub(st, a)}</small></label>
+        <a class="r" data-a="rgo"><span id="t-rlab">${a >= L.max ? '올인' : rl}</span><small class="num" id="t-ramt">${chipsTxt(a, st.bb)}</small></a></div>`;
     } else {
-      h = pre + `<div class="acts">${A('f', 'fold', S.foldArm === st.hand ? '한 번 더' : '폴드', S.foldArm === st.hand ? '체크 가능' : '')}` +
+      h = (ps.length ? chips('') : note(L.check ? '체크하거나 폴드할 수 있습니다' : '콜하거나 폴드할 수 있습니다')) +
+        `<div class="acts">${A('f', 'fold', S.foldArm === st.hand ? '한 번 더' : '폴드', S.foldArm === st.hand ? '체크 가능' : '')}` +
         (L.check ? A('c', 'check', '체크') : A('c', 'call', L.call >= s.stack ? '올인 콜' : '콜', chipsTxt(L.call, st.bb))) +
-        (L.raise ? (sel ? A('r', 'rgo', sel >= L.max ? '올인' : rl, chipsTxt(sel, st.bb)) : A('r', 'ropen', rl, '금액 선택')) : '') + '</div>';
+        (L.raise ? (sel ? A('r', 'rgo', sel >= L.max ? '올인' : rl, chipsTxt(sel, st.bb)) : A('r', 'ropen', rl, '금액 조절')) : '') + '</div>';
     }
   } else if (s.in && !s.fold && !s.allin && st.street && st.street !== 'show') {
+    // 예약 액션: 내 차례가 오면 자동으로 실행된다
     const maxBet = Math.max(...st.seats.map(x => x ? x.bet : 0)), call = Math.min(s.stack, maxBet - s.bet);
     const p = S.pre && S.pre.table === st.id && S.pre.hand === st.hand ? S.pre : null;
-    h = note('상대 차례입니다 · 미리 골라 둘 수 있습니다') + `<div class="acts">${A('t' + (p && p.type === 'cf' ? ' on' : ''), 'pre', call > 0 ? '폴드' : '체크/폴드', '', 'data-type="cf"')}` +
-      (call > 0 ? A('t' + (p && p.type === 'call' ? ' on' : ''), 'pre', '콜 ' + chipsTxt(call, st.bb), '', `data-type="call" data-amt="${call}"`) : '') + '</div>';
+    const T = (type, label, extra = '') => A('t' + (p && p.type === type ? ' on' : ''), 'pre', label, '', `data-type="${type}" ${extra}`);
+    h = note('상대 차례입니다 · 미리 골라 둘 수 있습니다') + `<div class="acts">${T('cf', call > 0 ? '폴드' : '체크/폴드')}` +
+      (call > 0 ? T('call', '콜 ' + chipsTxt(call, st.bb), `data-amt="${call}"`) : T('check', '체크')) + T('any', '콜 애니') + '</div>';
   } else {
     const n = st.seats.filter(Boolean).length;
     const msg = s.allin && s.in && st.street !== 'show' ? '올인 — 결과를 기다리는 중' : st.street === 'show' ? '핸드 종료' : s.in && s.fold ? '폴드했습니다 · 다음 핸드를 기다리는 중' : !st.street ? (n < 2 ? '상대를 기다리는 중…' : '곧 시작합니다') : '다음 핸드부터 참여합니다';
@@ -678,16 +699,21 @@ function actRender(st, left) {
   el.innerHTML = h;
 }
 function rsub(st, a) { const s = st.seats[st.me], L = st.legal; if (a >= L.max) return '올인'; const base = st.pot + L.call; return base > 0 ? '팟 ' + Math.round((a - s.bet - L.call) / base * 100) + '%' : (Math.round(a / st.bb * 10) / 10) + 'BB'; }
-function setRaise(v) {
+function setRaise(v, typing) {
+  // typing: 숫자를 직접 치는 중 — 입력칸은 건드리지 않고(최소 금액 보정은 입력이 끝난 뒤) 나머지만 맞춘다
   const T = S.tables[S.tid]; if (!T || !T.st.legal || !S.raise) return;
-  const L = T.st.legal; v = Math.max(L.min, Math.min(L.max, Math.round(v))); S.raise.amt = v;
-  const r = $('#t-range'); if (r) { r.value = v; r.style.setProperty('--p', (L.max > L.min ? (v - L.min) / (L.max - L.min) * 100 : 100) + '%'); }
+  const L = T.st.legal; v = Math.max(typing ? 0 : L.min, Math.min(L.max, Math.round(v) || 0)); S.raise.amt = v;
+  const sv = Math.max(L.min, v);
+  const r = $('#t-range'); if (r) { r.value = sv; r.style.setProperty('--p', (L.max > L.min ? (sv - L.min) / (L.max - L.min) * 100 : 100) + '%'); }
   const set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
-  set('#t-ramt', fmt(v)); set('#t-rgo', rsub(T.st, v)); set('#t-rlab', v >= L.max ? '올인' : (T.st.seats.some(x => x && x.bet > 0) ? '레이즈' : '벳'));
+  const inp = $('#t-rin'); if (inp && !typing) inp.value = v;
+  set('#t-ramt', chipsTxt(sv, T.st.bb)); set('#t-rgo', rsub(T.st, sv)); set('#t-rlab', sv >= L.max ? '올인' : (T.st.seats.some(x => x && x.bet > 0) ? '레이즈' : '벳'));
   S.actKey = '';
 }
+document.addEventListener('change', e => { if (e.target.id === 't-rin') setRaise(+e.target.value.replace(/\D/g, '')); });
 document.addEventListener('input', e => {
   if (e.target.id === 't-range') setRaise(+e.target.value);
+  if (e.target.id === 't-rin') setRaise(+e.target.value.replace(/\D/g, ''), true);
   if (e.target.id === 'buyr' && S.buy) { const v = +e.target.value, r = e.target; S.buy.amt = v; r.style.setProperty('--p', (r.max > r.min ? (v - r.min) / (r.max - r.min) * 100 : 100) + '%'); $('#buyamt').innerHTML = `${fmt(v)}<small>${Math.round(v / S.buy.bb)} BB</small>`; }
 });
 function act(a, amt) { const T = S.tables[S.tid]; if (!T) return; S.raise = null; S.actKey = ''; send({ t: 'act', table: S.tid, a, amt, hand: T.st.hand }); }
@@ -754,7 +780,9 @@ const ACT = {
   rset(d) { setRaise(+d.v); const T = S.tables[S.tid]; if (T) actRender(T.st, 0); },
   rstep(d) { const T = S.tables[S.tid]; if (T && S.raise) setRaise(S.raise.amt + (+d.d) * T.st.bb); },
   rcancel() { const T = S.tables[S.tid]; S.raise = null; S.actKey = ''; if (T) actRender(T.st, 0); },
-  rgo() { if (S.raise) act('raise', S.raise.amt); },
+  rgo() { const T = S.tables[S.tid], L = T && T.st.legal; if (S.raise && L) act('raise', Math.max(L.min, Math.min(L.max, S.raise.amt))); },
+  rabbit() { send({ t: 'rabbit', table: S.tid }); },
+  hud(d) { send({ t: 'hud', table: S.tid, seat: +d.seat }); },
   pre(d) {
     const T = S.tables[S.tid], st = T && T.st; if (!st) return;
     const same = S.pre && S.pre.table === st.id && S.pre.hand === st.hand && S.pre.type === d.type;
