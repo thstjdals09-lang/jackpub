@@ -2,6 +2,7 @@
 /* JACKPUB ONLINE 웹앱. 화면은 전부 이 파일에서 그린다(빌드 과정 없음). */
 const $ = (s, r = document) => r.querySelector(s);
 const jget = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+const jget2 = k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch (e) { return null; } };
 const S = {
   token: localStorage.getItem('jp_token') || '', me: null, lobby: null, tour: null, tables: {}, tid: null,
   set: Object.assign({ four: true, bb: false, snd: true, vib: true, rit: false, pop: true, auto: true, hud: false, felt: 'green' }, jget('jp_set', {})),
@@ -102,6 +103,7 @@ function onMsg(m) {
     case 'notice': NQ.push(m); if (!sheetOpen()) nextNotice(); break;
     case 'hud': if (m.rid === RID && r.name === 'table' && m.d.table === S.tid) { S.note = { seat: m.d.seat, tag: m.d.note ? m.d.note.tag : 0 }; openSheet(hudHtml(m.d)); } break;
     case 'err': toast(m.msg); break;
+    case 'reported': if (m.rid === RID) openSheet('<h3>신고가 접수되었습니다</h3><p>운영자가 기록을 확인한 뒤 운영정책에 따라 조치합니다.</p><div style="height:16px"></div><a class="btn p" data-a="sclose">확인</a>'); break;
     case 'joined': if (m.rid && m.rid !== RID) break; closeSheet(); go('table/' + m.table); break;
     case 'left':
       if (m.amt == null) break;
@@ -270,7 +272,7 @@ function hourTick() { if (!S.token || document.hidden) return; const h = useHour
 async function loadLegal() {
   const d = await api('/api/legal'); if (!d.ok) return;
   const was = gateHtml();
-  S.legal = Object.assign({}, d.legal, { invite: d.invite, ver: d.ver }); localStorage.setItem('jp_legal', JSON.stringify(S.legal));
+  S.legal = Object.assign({}, d.legal, { invite: d.invite, ver: d.ver, verify: d.verify || null }); localStorage.setItem('jp_legal', JSON.stringify(S.legal));
   if (S.gateOn && gateArm.t && was !== gateHtml()) gateArm();        // 안내를 이미 세는 중이거나 닫은 뒤인데 표시 내용이 바뀌었다
   if (!S.token || cur().name === 'doc') { const a = document.activeElement; if (!(a && a.closest && a.closest('#authf'))) render(); }
 }
@@ -287,25 +289,36 @@ function docHtml(k) {
         ${mins >= 0 ? kv('이번 접속 이용 시간', (mins >= 60 ? Math.floor(mins / 60) + '시간 ' : '') + (mins % 60) + '분') : ''}</div>
       <p class="fine" style="text-align:left;margin-top:12px">게임머니(잭칩·이용권)는 환전하거나 현금·경품으로 바꿀 수 없는 가상 재화입니다. ${NOUSE}</p>
       <div class="menu my"><a href="#/doc/terms"><span>이용약관</span><small>›</small></a><a href="#/doc/privacy"><span><b>개인정보 처리방침</b></span><small>›</small></a><a href="#/doc/policy"><span>운영정책</span><small>›</small></a>
+        ${S.token && S.me ? '<a data-a="protect"><span>이용자 보호 설정</span><small>›</small></a>' : ''}
         ${S.token ? '<a class="warn" data-a="withdrawask"><span>회원 탈퇴</span></a>' : ''}</div>`;
   } else body = `<div class="doc">${D[name](L)}</div>`;
   return `<div class="top"><a data-a="docback">${ic('back')}</a><div class="sub">${D.names[name]}</div><span style="width:22px"></span></div>${body}`;
 }
 // 가입할 때와, 예전에 가입한 회원이 처음 들어올 때 받는 성인 확인·약관 동의 입력란
+const VF = () => LG().verify;
+const ivLabel = () => S.iv ? '본인인증 완료 ✓' : '휴대폰 본인인증';
+function ivPaint() { document.querySelectorAll('[data-a="ivgo"]').forEach(b => { b.textContent = ivLabel(); b.classList.toggle('ok', !!S.iv); }); }
 function agreeHtml() {
   const ck = (n, label, doc) => `<div class="ck"><label><input type="checkbox" name="${n}"><span>[필수] ${label}</span></label>${doc ? `<a href="#/doc/${doc}" target="_blank" rel="noopener">보기</a>` : ''}</div>`;
-  return `<input class="in" name="birth_year" inputmode="numeric" maxlength="4" placeholder="출생 연도 4자리 (예: 1990)" autocomplete="bday-year">
-    ${ck('ag1', '이용약관 동의', 'terms')}${ck('ag2', '개인정보 수집·이용 동의', 'privacy')}${ck('ag3', '19세 이상이며 청소년 이용불가 게임임을 확인했습니다')}`;
+  return (VF() ? `<a class="btn s ivb ${S.iv ? 'ok' : ''}" data-a="ivgo">${ivLabel()}</a>`
+    : '<input class="in" name="birth_year" inputmode="numeric" maxlength="4" placeholder="출생 연도 4자리 (예: 1990)" autocomplete="bday-year">') +
+    `${ck('ag1', '이용약관 동의', 'terms')}${ck('ag2', '개인정보 수집·이용 동의', 'privacy')}${ck('ag3', '19세 이상이며 청소년 이용불가 게임임을 확인했습니다')}`;
 }
 function agreeRead(f) {
-  const y = f.birth_year.value.trim();
-  if (!/^\d{4}$/.test(y)) return { msg: '출생 연도를 숫자 4자리로 입력해 주세요.' };
+  const out = { agree: true, ver: window.JP_DOCS.ver };
+  if (VF()) { if (!S.iv) return { msg: '본인인증을 먼저 해 주세요.' }; out.iv = S.iv; out.iv_key = S.ivKey; }
+  else {
+    const y = f.birth_year.value.trim();
+    if (!/^\d{4}$/.test(y)) return { msg: '출생 연도를 숫자 4자리로 입력해 주세요.' };
+    out.birth_year = +y;
+  }
   if (!(f.ag1.checked && f.ag2.checked && f.ag3.checked)) return { msg: '필수 항목에 모두 동의해 주세요.' };
-  return { birth_year: +y, agree: true, ver: window.JP_DOCS.ver };
+  return out;
 }
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
 function needSheet() {
   if (S.needOpen || cur().name === 'doc') return; S.needOpen = true;
-  openSheet(`<h3>성인 확인 · 약관 동의</h3><p>이 게임은 청소년이 이용할 수 없습니다. 계속하려면 출생 연도를 입력하고 약관에 동의해 주세요.</p>
+  openSheet(`<h3>성인 확인 · 약관 동의</h3><p>이 게임은 청소년이 이용할 수 없습니다. 계속하려면 ${VF() ? '본인인증을 하고' : '출생 연도를 입력하고'} 약관에 동의해 주세요. 본인 확인은 1년마다 다시 합니다.</p>
     <form id="needf" class="agf" onsubmit="return false">${agreeHtml()}<div class="msg" id="needmsg"></div>
     <a class="btn p" data-a="adultok">확인하고 계속하기</a><div style="height:8px"></div><a class="btn d" data-a="logout">로그아웃</a><a class="alt2" data-a="withdrawask">동의하지 않고 탈퇴하기</a></form>`, true);
 }
@@ -316,12 +329,11 @@ function authHtml() {
   return `<div class="auth"><div class="logo"><img src="img/logo.svg" alt="JACKPUB"><b>ONLINE</b><span>토너먼트 · NLH · 싯앤고</span></div>
   <form class="box" id="authf" onsubmit="return false">
     <h2>${reg ? 'Join' : 'Login'}<i>.</i></h2>
-    <input class="in" name="login_id" placeholder="ID" autocomplete="username" autocapitalize="off" maxlength="20">
+    <input class="in" name="login_id" placeholder="ID" autocomplete="username" autocapitalize="off" maxlength="20" value="${esc((S.ivForm || {}).login_id || '')}">
     <input class="in" name="password" type="password" placeholder="비밀번호" autocomplete="${reg ? 'new-password' : 'current-password'}">
-    ${reg ? '<input class="in" name="nickname" placeholder="닉네임 (2~10자)" maxlength="10">' + (LG().invite ? '<input class="in" name="invite" placeholder="초대 코드" autocapitalize="off">' : '') + agreeHtml() : ''}
+    ${reg ? `<input class="in" name="nickname" placeholder="닉네임 (2~10자)" maxlength="10" value="${esc((S.ivForm || {}).nickname || '')}">` + (LG().invite ? '<input class="in" name="invite" placeholder="초대 코드" autocapitalize="off">' : '') + agreeHtml() : ''}
     <div class="msg" id="authmsg"></div>
     <button class="btn p" data-a="auth">${reg ? '가입하고 시작하기' : '로그인'}</button>
-    <a class="btn s" style="margin-top:10px;font-size:14.5px;color:var(--mut);border-style:dashed" data-a="jl">잭랜드 계정으로 계속하기 <span class="tag n" style="margin-left:8px">연동 예정</span></a>
     <div class="alt" data-a="authmode">${reg ? '이미 계정이 있으신가요? 로그인' : '계정이 없으신가요? 가입하기'}</div>
     <div class="lfoot"><div class="lg1">${gradeBadge()}<p><b>청소년 이용불가</b> · 19세 미만의 청소년은 이용할 수 없습니다.<br>게임머니(잭칩·이용권)는 환전하거나 현금·경품으로 바꿀 수 없는 가상 재화입니다.</p></div>
       <div class="ll"><a href="#/doc/terms">이용약관</a><a href="#/doc/privacy"><b>개인정보 처리방침</b></a><a href="#/doc/policy">운영정책</a><a href="#/doc/info">게임 정보</a></div>
@@ -336,8 +348,9 @@ async function doAuth() {
     Object.assign(body, a, { invite: f.invite ? f.invite.value.trim() : undefined });
   }
   const d = await api(S.authMode === 'reg' ? '/api/register' : '/api/login', body);
+  if (d.reauth) { S.iv = null; ivPaint(); }
   if (!d.ok) { $('#authmsg').textContent = d.msg || '실패했습니다.'; return; }
-  setToken(d.token);
+  S.iv = null; setToken(d.token);
 }
 function setToken(t) { S.token = t; S.replaced = false; localStorage.setItem('jp_token', t); useReset(); useT0(); connect(); if (cur().name === 'login') go('lobby'); render(); }
 function logout(silent) {
@@ -414,10 +427,10 @@ function lobbyHtml() {
       ${gc('data-a="gamego" data-k="plo-6"', '♥', '오마하', cs('plo'))}
       ${gc('data-a="gamego" data-k="aof-4"', '♦', '올인폴드', cs('aof'))}
       ${gc('data-a="filter" data-f="mtt"', '♣', '토너먼트', `등록 ${reg.length} · 진행 ${run}`)}
-      ${gc('data-a="filter" data-f="spin"', '★', '픽앤고', '상금 최대 25배')}
+      ${L.spin ? gc('data-a="filter" data-f="spin"', '★', '픽앤고', '상금 최대 25배') : gc('data-a="filter" data-f="free"', '★', '프리롤', '무료 참가 대회')}
       ${gc('data-a="filter" data-f="sng"', '◆', '싯앤고', `대기 ${wait(t => !t.spin)}명`)}
     </div>
-    <div class="qrow"><a class="btn p" data-a="quick">빠른 참가</a><a class="btn s" data-a="missions">출석 · 미션${S.me.bonus ? '<u class="dot"></u>' : ''}</a></div>
+    ${protBan()}<div class="qrow"><a class="btn p" data-a="quick">빠른 참가</a><a class="btn s" data-a="missions">출석 · 미션${S.me.bonus ? '<u class="dot"></u>' : ''}</a></div>
     <div class="livebar num"><span>${fmt(L.playing)}명 플레이 중</span></div>${pcardHtml()}</div>
   <div><div class="sec"><h3>다가오는 대회</h3><a href="#/tours"><span>전체 일정 ›</span></a></div>
     ${open.map(tourRow).join('') || '<div class="empty">곧 새 대회가 열립니다.</div>'}</div></div>`;
@@ -425,7 +438,7 @@ function lobbyHtml() {
 
 /* ---------- 토너먼트 ---------- */
 function toursHtml() {
-  const F = [['all', '전체'], ['fav', '★ 관심'], ['mtt', 'MTT'], ['sng', '싯앤고'], ['spin', '픽앤고'], ['turbo', '터보'], ['tk', '이용권'], ['free', '프리롤'], ['mine', '내 대회']];
+  const F = [['all', '전체'], ['fav', '★ 관심'], ['mtt', 'MTT'], ['sng', '싯앤고'], ['spin', '픽앤고'], ['turbo', '터보'], ['tk', '이용권'], ['free', '프리롤'], ['mine', '내 대회']].filter(x => x[0] !== 'spin' || S.lobby.spin);
   const f = F.some(x => x[0] === S.tourFilter) ? S.tourFilter : 'all';
   const mineIds = new Set(S.me.tours.map(t => t.id));
   let ts = S.lobby.tours.filter(t => f === 'all' || (f === 'mtt' && t.type === 'mtt') || (f === 'sng' && t.type === 'sng') || (f === 'spin' && !!t.spin) || (f === 'free' && !t.buyin.amt) || (f === 'mine' && mineIds.has(t.id)) ||
@@ -504,13 +517,12 @@ function buyinSheet(id) {
   const chip = S.me.wallet.chip;
   if (chip < c.min) return openSheet(`<h3>잭칩이 부족합니다</h3><p>이 테이블의 최소 바이인은 ${fmt(c.min)} 입니다. 보유 ${fmt(chip)}</p><div style="height:16px"></div><a class="btn p" data-a="shop">무료 충전 받기</a>`);
   const max = Math.min(c.max, Math.floor(chip / c.bb) * c.bb), def = Math.min(max, Math.max(c.min, c.bb * 100));
-  S.buy = { id, n: c.n, game: c.game || 'nlh', amt: def, auto: false, bb: c.bb };
+  S.buy = { id, n: c.n, game: c.game || 'nlh', amt: def, bb: c.bb };
   openSheet(`<h3>${GN[c.game] || 'NLH'} ${c.n}인 · <i class="num">${fmt(c.sb)}/${fmt(c.bb)}</i></h3><p>보유 잭칩 ${fmt(chip)} · 빈 자리 있는 테이블로 자동 착석</p>
     <div class="amt num" id="buyamt">${fmt(def)}<small>${Math.round(def / c.bb)} BB</small></div>
     <input type="range" id="buyr" min="${c.min}" max="${max}" step="${c.bb}" value="${def}" style="--p:${max > c.min ? (def - c.min) / (max - c.min) * 100 : 100}%">
     <div class="slx num"><span>최소 ${fmt(c.min)}</span><span>최대 ${fmt(max)}</span></div>
-    <div class="opt" style="padding-bottom:18px" data-a="buyauto"><span>칩이 떨어지면 같은 금액으로 자동 리바이</span><span class="sw" id="buysw"></span></div>
-    <a class="btn p" data-a="sit">착석하기</a>`);
+    <div style="height:18px"></div><a class="btn p" data-a="sit">착석하기</a>`);
 }
 function rebuySheet(tid, min, max, bust) {
   const T = S.tables[tid]; if (!T) return;
@@ -535,7 +547,7 @@ function shopSheet() {
     <div style="height:12px"></div>
     <a class="btn p" data-a="bonus" ${S.me.bonus ? '' : 'disabled'}>${S.me.bonus ? '오늘의 출석 보상 받기' : '오늘의 출석 보상은 이미 받았습니다'}</a>
     <div style="height:8px"></div><a class="btn s" data-a="missions">출석판 · 오늘의 미션 보기</a>
-    <div style="height:8px"></div><a class="btn d" disabled>결제 충전 — 연동 준비 중</a>`);
+    <p class="fine" style="text-align:left">잭칩은 출석·미션으로만 받을 수 있고, 판매하지 않습니다.</p>`);
 }
 async function missionSheet() {
   if (!sheetOpen()) openSheet('<h3>출석 · 미션</h3><div class="empty">불러오는 중…</div>');
@@ -678,12 +690,47 @@ function myHtml() {
       ${row('missions', '출석 · 오늘의 미션', S.me.bonus ? '<i class="dot"></i> 받을 보상 ›' : '›')}
       <a class="only-m" data-a="ranksheet"><span>온라인 랭킹</span><small>›</small></a>
       ${row('gameset', '게임 설정')}
+      ${row('protect', '이용자 보호 설정', protSum() + ' ›')}
       ${row('profile', '프로필', esc(u.nick) + ' ›')}
       ${row('install', '홈 화면에 추가')}
       <a href="#/doc/info"><span>게임 정보 · 약관</span><small>›</small></a>
       <a class="warn" data-a="logout"><span>로그아웃</span></a></div>
     <p class="fine">JACKPUB ONLINE · 청소년 이용불가 · 게임머니는 환전할 수 없는 가상 재화입니다.</p></div>
   <div class="only-d"><div class="sec"><h3>온라인 랭킹</h3><span>토너먼트 RP</span></div>${rankHtml()}</div></div>`;
+}
+
+/* ---------- 이용자 보호: 자가 이용 제한 · 하루 이용 시간 한도 · 하루 손실 한도 ---------- */
+const P_LIMIT = [0, 60, 120, 180, 240, 360], P_LOSS = [0, 20000, 50000, 100000, 300000, 1000000];
+const PR = () => (S.me && S.me.protect) || {};
+const mdhm = ts => { const d = new Date(ts * 1000); return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const minTxt = m => m ? (m >= 60 ? Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + m % 60 + '분' : '') : m + '분') : '없음';
+const protOver = () => { const p = PR(); return !!p.limit && p.used >= p.limit; };
+function protSum() { const p = PR(); return p.block ? '이용 제한 중' : p.limit || p.loss_limit ? '한도 설정됨' : '설정 안 함'; }
+function protBan() {
+  const p = PR();
+  const t = p.block ? `이용 제한 중 · ${mdhm(p.block)}까지 게임에 참가할 수 없습니다` : protOver() ? '오늘 정해 둔 이용 시간을 모두 썼습니다 · 내일 다시 참가할 수 있습니다'
+    : p.loss_limit && p.loss >= p.loss_limit ? '오늘 정해 둔 손실 한도에 닿았습니다 · 내일 다시 참가할 수 있습니다' : '';
+  return t ? `<a class="pban" data-a="protect">${t}</a>` : '';
+}
+function protectSheet() {
+  const p = PR();
+  const opts = (act, list, cur, txt) => `<div class="tgs popt">${list.map(v => `<a data-a="${act}" data-v="${v}" class="${v === cur ? 'on' : ''}">${txt(v)}</a>`).join('')}</div>`;
+  const next = (v, txt) => v == null ? '' : `<p class="pn">내일부터 "${txt(v)}"(으)로 바뀝니다.</p>`;
+  openSheet(`<h3>이용자 보호 설정</h3><p>과도한 이용을 스스로 막을 수 있게 돕는 설정입니다. 한도를 줄이는 것은 바로 적용되고, 늘리거나 없애는 것은 다음 날부터 적용됩니다.</p>
+    <div class="panel" style="margin-top:14px"><div class="kv" style="border:0;padding:0"><span>오늘 게임 이용 시간</span><b class="num">${minTxt(p.used || 0) === '없음' ? '0분' : minTxt(p.used)}${p.limit ? ' / ' + minTxt(p.limit) : ''}</b></div>
+      <div class="kv" style="border:0;padding:8px 0 0"><span>오늘 손실</span><b class="num">${fmt(p.loss || 0)}${p.loss_limit ? ' / ' + fmt(p.loss_limit) : ''}</b></div></div>
+    <div class="sec" style="margin-top:16px"><h3>하루 이용 시간 한도</h3></div>${opts('plimit', P_LIMIT, p.limit || 0, minTxt)}${next(p.limit_next, minTxt)}
+    <div class="sec" style="margin-top:16px"><h3>하루 손실 한도 (잭칩)</h3></div>${opts('ploss', P_LOSS, p.loss_limit || 0, v => v ? short(v) : '없음')}${next(p.loss_next, v => v ? short(v) : '없음')}
+    <div class="sec" style="margin-top:16px"><h3>이용 제한</h3></div>
+    ${p.block ? `<p class="pn">${mdhm(p.block)}까지 게임에 참가할 수 없습니다. 기간 중에는 풀 수 없습니다.</p>` : '<p class="pn" style="color:var(--mut)">정한 기간 동안 게임에 참가할 수 없게 합니다. 한 번 정하면 기간이 끝날 때까지 풀 수 없습니다.</p>'}
+    <div class="tgs popt">${[1, 7, 30].map(d => `<a data-a="pblockask" data-v="${d}">${d}일</a>`).join('')}</div>
+    <p class="fine" style="text-align:left">이용 시간 한도에 닿거나 이용 제한을 걸면 앉아 있던 테이블에서 일어나고, 시작 전 대회는 등록이 취소되며, 진행 중인 대회는 자리 비움으로 바뀝니다. 손실 한도에 닿으면 칩을 더 넣거나 새로 참가할 수 없습니다(하던 게임은 마칠 수 있습니다).</p>`);
+}
+async function protSet(body) {
+  const d = await api('/api/protect', body);
+  if (!d.ok) return toast(d.msg || '실패했습니다.');
+  if (S.me) S.me.protect = d.protect;
+  protectSheet(); if (cur().name === 'my' || cur().name === 'lobby') render();
 }
 
 /* ---------- 시트 ---------- */
@@ -938,7 +985,7 @@ function hudHtml(d) {
     ${d.note ? `<div class="sec" style="margin-top:14px"><h3>내 메모</h3><span>나만 볼 수 있습니다</span></div>
       <div class="tgs">${TAGC.map((c, i) => `<a data-a="ntag" data-t="${i}" class="${i === d.note.tag ? 'on' : ''}"><i style="background:${c || 'transparent'}"></i>${TAGN[i]}</a>`).join('')}</div>
       <textarea class="in memo" id="memo" maxlength="200" placeholder="이 상대에 대한 메모 (200자)">${esc(d.note.memo)}</textarea>
-      <a class="btn p" data-a="nsave">메모 저장</a>` : ''}`;
+      <a class="btn p" data-a="nsave">메모 저장</a>${d.bot ? '' : '<a class="alt2" data-a="reportask">부정 이용 신고</a>'}` : ''}`;
 }
 function tlobbyHtml(st) {
   // 테이블의 "로비" 버튼: 대회(또는 테이블)의 자세한 정보
@@ -1034,11 +1081,10 @@ function actRender(st, left) {
         (L.raise ? (sel ? A('r', 'rgo', sel >= L.max ? top : rl, chipsTxt(sel, st.bb)) : A('r', 'ropen', rl, '금액 조절')) : '') + '</div>';
     }
   } else if (s.in && !s.fold && !s.allin && st.street && st.street !== 'show' && st.game !== 'aof') {
-    // 예약 액션: 서버에 맡겨 두면 내 차례가 왔을 때 바로 실행된다
+    // 예약 액션: 서버에 맡겨 두면 내 차례가 왔을 때 바로 실행된다. 칩을 거는 행동(콜·벳·레이즈)은 예약할 수 없다.
     const maxBet = Math.max(...st.seats.map(x => x ? x.bet : 0)), call = Math.min(s.stack, maxBet - s.bet);
-    const T = (type, label, extra = '') => A('t' + (st.pre === type ? ' on' : ''), 'pre', label, '', `data-type="${type}" ${extra}`);
-    h = gap + `<div class="acts">${T('cf', call > 0 ? '폴드' : '체크/폴드')}` +
-      (call > 0 ? T('call', '콜 ' + chipsTxt(call, st.bb), `data-amt="${call}"`) : T('check', '체크')) + T('any', '콜 애니') + '</div>';
+    const T = (type, label) => A('t' + (st.pre === type ? ' on' : ''), 'pre', label, '', `data-type="${type}"`);
+    h = gap + `<div class="acts">${T('cf', call > 0 ? '폴드' : '체크/폴드')}${call > 0 ? '' : T('check', '체크')}</div>`;
   }
   el.className = 'in2';
   el.innerHTML = h;
@@ -1096,15 +1142,31 @@ function act(a, amt) { const T = S.tables[S.tid]; if (!T) return; S.raise = null
 const ACT = {
   auth: doAuth,
   authmode() { S.authMode = S.authMode === 'reg' ? 'login' : 'reg'; render(); },
-  jl() { toast('잭랜드 계정 연동은 준비 중입니다. 연결되면 이 버튼으로 바로 로그인됩니다.'); },
   logout() { logout(); },
   docback() { if (history.length > 1) history.back(); else go('lobby'); },
   async adultok() {
     const f = $('#needf'); if (!f) return;
     const a = agreeRead(f); if (a.msg) { $('#needmsg').textContent = a.msg; return; }
     const d = await api('/api/adult', a);
+    if (d.reauth) { S.iv = null; ivPaint(); }
     if (!d.ok) { $('#needmsg').textContent = d.msg || '실패했습니다.'; return; }
-    if (S.me) S.me.need = false; closeSheet(); if (!ws || ws.readyState > 1) connect(); onRoute();
+    S.iv = null; if (S.me) S.me.need = false; closeSheet(); if (!ws || ws.readyState > 1) connect(); onRoute();
+  },
+  // 본인인증 창(포트원). 서버가 발급한 번호로만 인증하고, 결과는 서버가 업체에 직접 조회한다.
+  async ivgo() {
+    const v = VF(); if (!v || S.iv) return;
+    const say = t => { const m = $('#needmsg') || $('#authmsg'); if (m) m.textContent = t; };
+    if (!v.ready) return say('본인인증을 준비하고 있습니다. 잠시 후 다시 시도해 주세요.');
+    const d = await api('/api/verify/start', {}); if (!d.ok) return say(d.msg || '실패했습니다.');
+    try { if (!window.PortOne) await loadScript('https://cdn.portone.io/v2/browser-sdk.js'); } catch (e) { return say('본인인증 창을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'); }
+    const f = $('#authf');
+    sessionStorage.setItem('jp_iv', JSON.stringify({ id: d.id, key: d.key, login_id: f && f.login_id ? f.login_id.value : '', nickname: f && f.nickname ? f.nickname.value : '', reg: !S.token }));
+    let r;
+    try { r = await window.PortOne.requestIdentityVerification({ storeId: v.store_id, identityVerificationId: d.id, channelKey: v.channel_key, redirectUrl: location.origin + location.pathname + '?ivr=1' }); }
+    catch (e) { r = { code: 'error', message: '' }; }
+    sessionStorage.removeItem('jp_iv');
+    if (!r || r.code !== undefined) return say((r && r.message) || '본인인증을 끝내지 못했습니다.');
+    S.iv = d.id; S.ivKey = d.key; say(''); ivPaint();
   },
   withdrawask() {
     S.needOpen = false;
@@ -1178,8 +1240,7 @@ const ACT = {
   tolobby() { closeSheet(); if (POP) window.close(); else go('lobby'); },
   cashn(d) { S.cashK = d.k; render(); },
   buyin(d) { buyinSheet(d.id); },
-  buyauto() { S.buy.auto = !S.buy.auto; $('#buysw').classList.toggle('on', S.buy.auto); },
-  sit() { const b = S.buy; send({ t: 'cash_join', stake: b.id, n: b.n, game: b.game, buyin: b.amt, auto: b.auto, rid: RID }); },
+  sit() { const b = S.buy; send({ t: 'cash_join', stake: b.id, n: b.n, game: b.game, buyin: b.amt, rid: RID }); },
   rebuy() { const b = S.buy; if (send({ t: 'rebuy', table: b.table, amt: b.amt })) closeSheet(); },
   quick() {
     const chip = S.me.wallet.chip, rows = S.lobby.cash.filter(c => c.n === 8 && (c.game || 'nlh') === 'nlh');
@@ -1258,9 +1319,24 @@ const ACT = {
   pre(d) {
     const T = S.tables[S.tid], st = T && T.st; if (!st) return;
     const same = st.pre === d.type; st.pre = same ? null : d.type;
-    send({ t: 'pre', table: st.id, hand: st.hand, type: same ? '' : d.type, amt: +d.amt || 0 }); S.actKey = ''; actRender(st, 0);
+    send({ t: 'pre', table: st.id, hand: st.hand, type: same ? '' : d.type }); S.actKey = ''; actRender(st, 0);
   },
   gameset() { openSheet(gameSetHtml()); },
+  protect() { protectSheet(); },
+  plimit(d) { protSet({ limit_min: +d.v }); },
+  ploss(d) { protSet({ loss_limit: +d.v }); },
+  pblockask(d) {
+    openSheet(`<h3>${d.v}일 동안 이용 제한</h3><p>지금부터 ${d.v}일 동안 게임에 참가할 수 없습니다. 앉아 있던 테이블에서는 일어나고, 진행 중인 대회는 자리 비움으로 바뀝니다. <b>기간이 끝나기 전에는 풀 수 없습니다.</b></p>
+      <div class="qrow" style="margin-top:18px"><a class="btn d" data-a="protect">취소</a><a class="btn p" data-a="pblock" data-v="${d.v}">이용 제한 걸기</a></div>`);
+  },
+  pblock(d) { protSet({ block_days: +d.v }); },
+  reportask() {
+    const R = [['collusion', '짬짜미 · 칩 밀어주기'], ['trade', '게임머니·계정 거래, 환전 권유'], ['abuse', '욕설 · 비매너'], ['etc', '그 밖의 부정 이용']];
+    openSheet(`<h3>부정 이용 신고</h3><p>신고한 내용은 운영자만 볼 수 있습니다. 해당 핸드 기록과 함께 확인합니다.</p>
+      <textarea class="in memo" id="rpmemo" maxlength="200" placeholder="어떤 일이 있었는지 적어 주세요 (선택, 200자)"></textarea>
+      <div class="menu" style="margin-top:8px">${R.map(r => `<a data-a="report" data-r="${r[0]}"><span>${r[1]}</span><small>신고 ›</small></a>`).join('')}</div>`);
+  },
+  report(d) { if (!S.note) return; send({ t: 'report', table: S.tid, seat: S.note.seat, reason: d.r, memo: $('#rpmemo') ? $('#rpmemo').value.trim() : '', rid: RID }); },
   ranksheet() { openSheet(`<h3>온라인 랭킹</h3><p>토너먼트 순위에 따라 받는 RP 순서입니다.</p><div style="height:6px"></div>${rankHtml()}`); },
   profile() {
     const u = S.me.user;
@@ -1316,6 +1392,11 @@ async function boot() {
     const d = await api('/api/link/jackland', { payload, sig });
     history.replaceState(null, '', location.pathname + location.hash);
     if (d.ok) { S.token = d.token; localStorage.setItem('jp_token', d.token); useReset(); } else toast(d.msg || '연동에 실패했습니다.');
+  }
+  if (q.get('ivr')) {
+    const w = jget2('jp_iv'); sessionStorage.removeItem('jp_iv');
+    history.replaceState(null, '', location.pathname + location.hash);
+    if (w && w.id === q.get('identityVerificationId') && !q.get('code')) { S.iv = w.id; S.ivKey = w.key; if (w.reg) { S.authMode = 'reg'; S.ivForm = w; } }
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   S.legalP = loadLegal();

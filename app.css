@@ -561,3 +561,8 @@ body[data-felt=gray] .rail i:nth-child(3){background-image:url(img/tbl-p3-gray.w
 .doc h3{font-size:15px;font-weight:800;color:#fff;margin:22px 0 6px}.doc p{margin-top:6px}.doc ol{margin:6px 0 0 20px}.doc li{margin-top:4px}
 .doc .eff{color:var(--mut);font-size:12.5px}
 .agf .alt2{display:block;text-align:center;font-size:12.5px;color:var(--mut);margin-top:14px;text-decoration:underline}
+/* 이용자 보호 설정 · 본인인증 */
+.pban{display:block;margin-top:14px;padding:12px 14px;border-radius:14px;background:#3a1f24;color:#ffb4bf;font-size:13px;font-weight:600;line-height:1.45}
+.popt a{font-size:13px;padding:8px 14px}.pn{font-size:12.5px;color:var(--or2);margin-top:8px;line-height:1.5}
+.ivb{margin-top:14px}.ivb.ok{border-color:var(--grn);color:var(--grn)}
+.memo+.alt2,.btn+.alt2{display:block;text-align:center;font-size:12.5px;color:var(--mut);margin-top:14px;text-decoration:underline}
