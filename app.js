@@ -6,7 +6,7 @@ const S = {
   token: localStorage.getItem('jp_token') || '', me: null, lobby: null, tour: null, tables: {}, tid: null,
   set: Object.assign({ four: true, bb: false, snd: true, vib: true, rit: false, pop: true, auto: true, hud: false, felt: 'green' }, jget('jp_set', {})),
   raise: null, foldArm: 0, tourTab: 'info', tourFilter: localStorage.getItem('jp_tf') || 'all', cashK: 'nlh-8',
-  favs: jget('jp_fav', []), wins: {}, noted: {}, rp: 0,
+  favs: jget('jp_fav', []), wins: {}, rp: 0,
   hist: null, stats: null, rank: null, hand: null, authMode: 'login', skew: 0, replaced: false, actKey: '',
 };
 // 같은 브라우저에서 연 창들은 같은 기기로 본다(테이블을 새 창으로 띄워도 서로 끊지 않게)
@@ -50,8 +50,9 @@ function buyinHtml(b) {
   const k = b.cur.slice(-1);
   return `<span class="tk ${k === 'b' ? 'b' : k === 'f' ? 'f' : ''}">${k.toUpperCase()}</span>${b.amt}장`;
 }
-function toast(msg, isErr) {
-  const d = document.createElement('div'); d.className = 'toast' + (isErr ? ' err' : ''); d.textContent = msg;
+// 화면 위 알림은 방금 한 동작이 실패했을 때만 쓴다(잘 된 일은 화면이 바뀌는 것으로 충분하다)
+function toast(msg) {
+  const d = document.createElement('div'); d.className = 'toast err'; d.textContent = msg;
   $('#toasts').appendChild(d); setTimeout(() => d.remove(), 3200);
   while ($('#toasts').children.length > 3) $('#toasts').firstChild.remove();
 }
@@ -78,7 +79,7 @@ function connect() {
   ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (x) { return; } try { onMsg(m); } catch (x) { console.error(x); } };
   ws.onclose = () => { if (!S.token || S.replaced) return; $('#net').hidden = false; wsTimer = setTimeout(connect, Math.min(5000, 500 * 2 ** wsRetry++)); };
 }
-function send(m) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } toast('연결이 끊겼습니다. 다시 연결하는 중…', true); return false; }
+function send(m) { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } toast('연결이 끊겼습니다. 다시 연결하는 중…'); return false; }
 
 function onMsg(m) {
   const r = cur();
@@ -96,37 +97,33 @@ function onMsg(m) {
       if (r.name === 'tour' && r.arg === m.d.id) render();
       else if (S.tlobby && sheetOpen()) { const T = S.tables[S.tid]; if (T && T.st.tour && T.st.tour.id === m.d.id) $('#sheet').innerHTML = tlobbyHtml(T.st); }
       break;
-    case 'toast': toast(m.msg); break;
+    case 'notice': NQ.push(m); if (!sheetOpen()) nextNotice(); break;
     case 'hud': if (m.rid === RID && r.name === 'table' && m.d.table === S.tid) { S.note = { seat: m.d.seat, tag: m.d.note ? m.d.note.tag : 0 }; openSheet(hudHtml(m.d)); } break;
-    case 'err': toast(m.msg, true); break;
+    case 'err': toast(m.msg); break;
     case 'joined': if (m.rid && m.rid !== RID) break; closeSheet(); go('table/' + m.table); break;
     case 'left':
-      if (m.amt == null) { if (!POP || S.tid === m.table) toast('이번 핸드가 끝나면 자리에서 일어납니다.'); break; }
+      if (m.amt == null) break;
       delete S.tables[m.table];
       if (POP) { if (S.tid === m.table) window.close(); break; }
-      toast(m.why === 'idle' ? `오래 자리를 비워 테이블에서 나왔습니다. 잭칩 ${fmt(m.amt)} 반환` : `잭칩 ${fmt(m.amt)} 을(를) 지갑으로 돌려받았습니다.`);
       if (S.tid === m.table) { closeSheet(); go('cash'); }
       break;
-    case 'busted': if (S.tid === m.table) rebuySheet(m.table, m.min, m.max, true); else toast('칩이 모두 떨어진 테이블이 있습니다.'); break;
+    case 'busted': if (S.tid === m.table) rebuySheet(m.table, m.min, m.max, true); break;
     case 'moved':
       delete S.tables[m.from];
-      if (S.tid === m.from) { toast(`${m.name}(으)로 자리를 옮깁니다.`); go('table/' + m.to, true); }
-      else if (!POP && !winOpen(m.tour)) { toast(`${m.name}(으)로 자리를 옮깁니다.`); if (r.name !== 'table') go('table/' + m.to, true); }
+      if (S.tid === m.from) go('table/' + m.to, true);
+      else if (!POP && !winOpen(m.tour) && r.name !== 'table') go('table/' + m.to, true);
       break;
     case 'closed': delete S.tables[m.table]; if (S.tid === m.table) go(m.tour ? 'tour/' + m.tour : 'lobby', true); break;
     case 'tour_start':
-      if (POP) { if (myTour() === m.id) { spinToast(m); go('table/' + m.table, true); } break; }
-      spinToast(m);
+      if (POP) { if (myTour() === m.id) go('table/' + m.table, true); break; }
       if (winOpen(m.id)) break;                    // 새 창이 맡는다
       if (r.name !== 'table' || !(S.tables[S.tid] && S.tables[S.tid].st.me >= 0)) go('table/' + m.table);
       break;
     case 'tour_out': if (POP ? myTour() === m.id : !winOpen(m.id)) outSheet(m); break;
-    case 'tour_break': if (POP ? myTour() === m.id : !winOpen(m.id)) toast(`${m.name} · 휴식 ${Math.round(m.sec / 60 * 10) / 10}분${m.addon ? ' · 애드온을 받을 수 있습니다' : ''}`); break;
     case 'replaced': S.replaced = true; openSheet(`<h3>다른 기기에서 접속했습니다</h3><p>같은 계정은 한 곳에서만 플레이할 수 있습니다.</p><div style="height:16px"></div><a class="btn p" data-a="reconnect">여기서 다시 연결</a>`, true); break;
   }
 }
 
-function spinToast(m) { toast(m.mult ? `${m.name} 시작! 상금 ${m.mult}배 · 우승 ${fmt(m.prize)}` : `${m.name} 시작!`); }
 // 이 창이 지금 보고 있는 대회(대회 정보 화면이거나 그 대회의 테이블)
 function myTour() { const r = cur(); if (r.name === 'tour') return r.arg; const T = S.tables[S.tid]; return T && T.st && T.st.tour ? T.st.tour.id : ''; }
 
@@ -148,7 +145,7 @@ if (CH) CH.onmessage = e => {
 };
 function tile() {
   // 열려 있는 테이블 창들을 화면에 바둑판으로 나눠 놓는다. 각 창이 자기 자리를 찾아 스스로 움직인다.
-  if (!CH) return toast('이 브라우저에서는 창 정렬을 쓸 수 없습니다.', true);
+  if (!CH) return toast('이 브라우저에서는 창 정렬을 쓸 수 없습니다.');
   S.tileIds = new Set(POP ? [WID] : []); CH.postMessage({ t: 'who' });
   setTimeout(() => {
     const ids = [...S.tileIds].sort(); S.tileIds = null;
@@ -264,7 +261,7 @@ function tourRow(t) {
   if (t.state === 'running') sub += `${t.alive}/${t.entries}명 남음 · Lv.${t.level}` + (t.mult ? ` · 상금 ${t.mult}배` : '') + (t.brk ? ' · 휴식 중' : '');
   else if (t.state === 'reg') sub += sng ? `${t.entries}/${t.max}명 대기` + (t.spin ? ' · 상금 최대 25배' : '') : (t.gtd ? `보장 ${short(t.gtd)} · ` : '') + `${t.entries}명 등록`;
   else sub += t.winner ? `우승 ${esc(t.winner)}` : `${t.entries}명`;
-  const rb = label => `<i class="rb" data-a="reg" data-id="${t.id}">${label}</i>`;
+  const rb = label => `<i class="rb" data-a="regask" data-id="${t.id}">${label}</i>`;
   let end;
   if (t.state === 'reg') end = (mine ? '<span class="tag o">등록됨</span>' : rb('등록')) + (sng ? '<small>가득 차면 시작</small>' : `<small class="num" data-cd="${t.start}"></small>`);
   else if (t.state === 'running') end = t.late && !mine ? rb('참가') + '<small>레이트 레지</small>' : `${mine ? '<span class="tag o">내 대회</span>' : tourTag(t)}<small class="num">상금 ${short(t.pool)}</small>`;
@@ -339,7 +336,7 @@ function toursHtml() {
     sec('싯앤고', '인원이 차면 바로 시작', g(t => t.state === 'reg' && t.type === 'sng')) + sec('종료', '', g(t => t.state === 'done' || t.state === 'cancelled'));
   return `${barHtml('토너먼트')}
     <div class="chips">${F.map(x => `<a class="chip ${x[0] === f ? 'on' : ''}" data-a="filter" data-f="${x[0]}">${x[1]}</a>`).join('')}</div>
-    ${myCards()}<div class="cols2">${body || `<div class="empty">${f === 'fav' ? '대회 이름 옆의 ★ 을 누르면 관심 대회로 모아 볼 수 있습니다.<br>관심 대회는 시작 5분 전에 알려 드립니다.' : '해당하는 대회가 없습니다.'}</div>`}</div>`;
+    ${myCards()}<div class="cols2">${body || `<div class="empty">${f === 'fav' ? '대회 이름 옆의 ★ 을 누르면 관심 대회로 모아 볼 수 있습니다.' : '해당하는 대회가 없습니다.'}</div>`}</div>`;
 }
 function tourHtml(id) {
   const d = S.tour;
@@ -592,7 +589,10 @@ function myHtml() {
 let sheetModal = false;
 const sheetOpen = () => !$('#sheet').hidden;
 function openSheet(html, modal) { const keep = S.tlobby && html.includes('data-a="tourpage"'); S.tlobby = keep; sheetModal = !!modal; $('#sheet').innerHTML = html; $('#sheet').hidden = false; $('#dim').hidden = false; }
-function closeSheet() { S.tlobby = false; $('#sheet').hidden = true; $('#dim').hidden = true; $('#sheet').innerHTML = ''; sheetModal = false; }
+function closeSheet() { S.tlobby = false; $('#sheet').hidden = true; $('#dim').hidden = true; $('#sheet').innerHTML = ''; sheetModal = false; if (NQ.length) setTimeout(() => { if (!sheetOpen()) nextNotice(); }, 300); }
+// 서버 안내(대회 취소 등)는 열려 있는 창을 덮지 않고, 그 창이 닫힌 뒤에 차례로 보여 준다
+const NQ = [];
+function nextNotice() { const m = NQ.shift(); if (m) openSheet(`<h3>${esc(m.title)}</h3><p>${esc(m.msg)}</p><div style="height:16px"></div><a class="btn d" data-a="sclose">확인</a>`); }
 $('#dim').addEventListener('click', () => { if (!sheetModal) closeSheet(); });
 
 /* ---------- 테이블 ---------- */
@@ -610,7 +610,7 @@ function onTable(st, evs) {
   T.st = st; T.at = performance.now(); T.wall = Date.now() / 1000;
   // 예약 액션은 서버가 맡아 실행한다(화면을 꺼 두거나 다른 앱에 가 있어도 풀리지 않는다)
   const myTurn = st.me >= 0 && st.act === st.me && !!st.legal && !st.pre;
-  if (myTurn && !prevAct) { buzz(); if (S.tid !== st.id && !POP && !(S.set.auto && cur().name === 'table')) toast('다른 테이블에서 내 차례입니다.'); }
+  if (myTurn && !prevAct) buzz();
   if (!myTurn && S.tid === st.id) { S.raise = null; }
   if (S.tid === st.id) { tableRender(); for (const e of evs) tableEvent(st, e); }
   else if (cur().name !== 'table') { if (['lobby', 'tours', 'cash'].includes(cur().name) && !sheetOpen() && myTurn !== prevAct) render(); }
@@ -821,9 +821,7 @@ function tableEvent(st, e) {
     else { x = Math.max(24, p.x - sw * 0.28); y = p.y - sw / 2 + 6; tf = 'translate(-50%,-100%)'; }
     d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.transform = tf;
     $('#t-fx').appendChild(d); setTimeout(() => d.remove(), 2600);
-  } else if (e.t === 'level') toast(`레벨 ${e.level} · 블라인드 ${fmt(e.sb)}/${fmt(e.bb)}${e.ante ? ' · 앤티 ' + fmt(e.ante) : ''}`);
-  else if (e.t === 'rabbit') { const n = st.seats[e.seat]; toast(`🐇 ${n ? n.name + ' 님이 ' : ''}래빗 헌팅`); }
-  else if (e.t === 'bust') toast(`${e.name} 탈락 (${e.place}위)${e.prize ? ' · 상금 ' + fmt(e.prize) : ''}`);
+  }
 }
 function hudHtml(d) {
   // 허드: 상대(또는 나)의 플레이 성향 통계
@@ -998,24 +996,35 @@ const ACT = {
   logout() { logout(); },
   reconnect() { S.replaced = false; closeSheet(); connect(); },
   shop: shopSheet,
-  async bonus() { const d = await api('/api/bonus', {}); toast(d.msg || '', !d.ok); missionSheet(); },
+  async bonus() { const d = await api('/api/bonus', {}); if (!d.ok) toast(d.msg || '실패했습니다.'); missionSheet(); },
   missions() { missionSheet(); },
-  async mclaim(d) { const r = await api('/api/mission', { key: d.key }); toast(r.ok ? '미션 보상을 받았습니다.' : (r.msg || '실패했습니다.'), !r.ok); missionSheet(); },
+  async mclaim(d) { const r = await api('/api/mission', { key: d.key }); if (!r.ok) toast(r.msg || '실패했습니다.'); missionSheet(); },
   filter(d) { S.tourFilter = d.f; localStorage.setItem('jp_tf', d.f); if (cur().name !== 'tours') go('tours'); else render(); },
   tkgo() { ACT.filter({ f: 'tk' }); },
   fav(d) {
     const i = S.favs.indexOf(d.tpl); if (i >= 0) S.favs.splice(i, 1); else S.favs.push(d.tpl);
-    localStorage.setItem('jp_fav', JSON.stringify(S.favs)); toast(i >= 0 ? '관심 대회에서 뺐습니다.' : '관심 대회로 등록했습니다. 시작 5분 전에 알려 드립니다.'); render();
+    localStorage.setItem('jp_fav', JSON.stringify(S.favs)); render();
   },
   ttab(d) { S.tourTab = d.tab; render(); },
+  regask(d) {
+    const t = S.lobby && S.lobby.tours.find(x => x.id === d.id); if (!t) return;
+    const late = t.state === 'running';
+    openSheet(`<h3>${esc(t.name)}</h3><p>${late ? '진행 중인 대회에 참가합니다.' : '이 대회에 등록합니다.'}</p>
+      <div class="kv"><span>바이인</span><b class="num">${buyinHtml(t.buyin)}</b></div>
+      <div class="kv"><span>시작</span><b class="num">${late ? `진행 중 · Lv.${t.level}` : t.type === 'sng' ? `${t.max}명이 모이면 시작` : `${dayLabel(t.start)} ${hm(t.start)}`}</b></div>
+      <div class="qrow" style="margin-top:18px"><a class="btn d" data-a="sclose">취소</a><a class="btn p" data-a="reg" data-id="${t.id}" data-st="${t.state}">${late ? '참가' : '등록'}</a></div>`);
+  },
+  sclose() { closeSheet(); },
   reg(d) {
+    // 확인 창이 떠 있는 사이 대회 상태가 바뀌었으면(시작됨 등) 바뀐 내용으로 다시 확인받는다
+    if (d.st) { const t = S.lobby && S.lobby.tours.find(x => x.id === d.id); if (!t || t.state !== d.st) { if (t && (t.state === 'reg' || t.late)) ACT.regask(d); else closeSheet(); return; } }
     closeSheet(); if (!send({ t: 'tour_reg', id: d.id })) return;
     // PC: 등록하면 그 대회 전용 창을 띄운다(대회가 시작되면 그 창이 테이블로 바뀐다)
     if (isPC() && !POP && S.set.pop && !winOpen(d.id) && !openWin('tour/' + d.id, d.id)) toast('팝업이 차단되어 이 창에서 진행합니다. 주소창의 팝업 허용을 눌러 주세요.');
   },
   addon(d) { send({ t: 'tour_addon', id: d.id }); if (S.tlobby) closeSheet(); },
   tile() { closeSheet(); tile(); },
-  popout() { const id = S.tid; closeSheet(); if (openWin('table/' + id, id)) go('lobby'); else toast('팝업이 차단되었습니다. 주소창의 팝업 허용을 눌러 주세요.', true); },
+  popout() { const id = S.tid; closeSheet(); if (openWin('table/' + id, id)) go('lobby'); else toast('팝업이 차단되었습니다. 주소창의 팝업 허용을 눌러 주세요.'); },
   tlobby() {
     const T = S.tables[S.tid], st = T && T.st; if (!st) return;
     S.tlobby = true; if (st.tour) send({ t: 'tour_info', id: st.tour.id });
@@ -1026,11 +1035,11 @@ const ACT = {
   psunit(d) { psRead(); S.psEdit.u = d.u; presetSheet(); },
   pssave() {
     psRead(); const p = S.psEdit; S.set.ps = Object.assign({}, S.set.ps, { [p.k]: { u: p.u, pre: p.pre, post: p.post } }); saveSet();
-    S.psEdit = null; closeSheet(); toast('금액 버튼을 저장했습니다.'); S.actKey = ''; if (cur().name === 'table') tableRender();
+    S.psEdit = null; closeSheet(); S.actKey = ''; if (cur().name === 'table') tableRender();
   },
   psreset() { const k = S.psK; if (S.set.ps) delete S.set.ps[k]; saveSet(); S.psEdit = null; presetSheet(k); S.actKey = ''; },
   ntag(d, el) { if (!S.note) return; S.note.tag = +d.t; document.querySelectorAll('.tgs a').forEach(e => e.classList.toggle('on', e === el)); },
-  nsave() { if (!S.note) return; send({ t: 'note', table: S.tid, seat: S.note.seat, tag: S.note.tag, memo: $('#memo') ? $('#memo').value : '' }); closeSheet(); toast('메모를 저장했습니다.'); },
+  nsave() { if (!S.note) return; send({ t: 'note', table: S.tid, seat: S.note.seat, tag: S.note.tag, memo: $('#memo') ? $('#memo').value : '' }); closeSheet(); },
   allin() { act('allin'); },
   rp(d) {
     // 핸드 다시 보기: 한 단계씩 넘기거나 자동 재생
@@ -1070,13 +1079,12 @@ const ACT = {
   },
   addchips() { const T = S.tables[S.tid]; if (!T) return; const st = T.st, c = S.lobby.cash.find(x => (x.game || 'nlh') === (st.game || 'nlh') && x.n === st.n && x.bb === st.bb); if (c) rebuySheet(S.tid, c.min, c.max, false); },
   leave(d) { closeSheet(); send({ t: 'leave', table: d.id || S.tid }); },
-  sitout() { closeSheet(); send({ t: 'sitout', table: S.tid, on: true }); toast('다음 핸드부터 자리비움으로 바뀝니다.'); },
+  sitout() { closeSheet(); send({ t: 'sitout', table: S.tid, on: true }); },
   back() { closeSheet(); send({ t: 'sitout', table: S.tid, on: false }); },
   bbtoggle() { S.set.bb = !S.set.bb; saveSet(); S.actKey = ''; tableRender(); },
   set(d, el) {
     S.set[d.k] = !S.set[d.k]; saveSet(); const s = $('.sw', el); if (s) s.classList.toggle('on', S.set[d.k]);
     if (d.k === 'rit' || d.k === 'hud') send({ t: 'opt', rit: !!S.set.rit, hud: !!S.set.hud });
-    if (d.k === 'rit') { toast(S.set.rit ? '두 번 깔기에 동의했습니다. 올인한 사람이 모두 동의했을 때만 적용됩니다.' : '두 번 깔기 동의를 껐습니다.'); }
     if (cur().name === 'table') { S.actKey = ''; tableRender(); }
   },
   chat() {
@@ -1112,11 +1120,11 @@ const ACT = {
   },
   gamego(d) { S.cashK = d.k; go('cash'); },
   felt(d) { S.set.felt = d.c; saveSet(); openSheet(gameSetHtml()); },
-  async share() {
-    const r = await api('/api/share/' + cur().arg); if (!r.ok) { toast(r.msg || '공유 링크를 만들지 못했습니다.', true); return; }
+  async share(d, el) {
+    const r = await api('/api/share/' + cur().arg); if (!r.ok) { toast(r.msg || '공유 링크를 만들지 못했습니다.'); return; }
     const url = location.origin + location.pathname + '#/s/' + r.code;
     if (navigator.share) { try { await navigator.share({ title: 'JACKPUB ONLINE 핸드', url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
-    try { await navigator.clipboard.writeText(url); toast('핸드 링크를 복사했습니다.'); }
+    try { await navigator.clipboard.writeText(url); if (el) { el.textContent = '복사됨'; setTimeout(() => { if (el.isConnected) el.textContent = '공유'; }, 1600); } }
     catch (e) { openSheet(`<h3>핸드 공유 링크</h3><p>아래 주소를 복사해 보내면 로그인 없이 이 핸드를 볼 수 있습니다.</p><input class="in" readonly value="${esc(url)}" onfocus="this.select()">`); }
   },
   rstep(d) { const T = S.tables[S.tid]; if (T && S.raise) S.raise.buf = null; if (T && S.raise) setRaise(S.raise.amt + (+d.d) * (bbOn(T.st) ? T.st.bb / 2 : T.st.bb)); },
@@ -1139,8 +1147,8 @@ const ACT = {
   avatar() { openSheet(`<h3>아바타 선택</h3><div class="avs">${AVC.map((c, i) => `<a data-a="setav" data-i="${i}">${av(S.me.user.nick, i, i === S.me.user.av ? 'on' : '')}</a>`).join('')}</div>`); },
   async setav(d) { await api('/api/profile', { avatar: +d.i }); closeSheet(); },
   nick() { openSheet(`<h3>닉네임 변경</h3><p>공백·특수기호 없이 2~10자</p><input class="in" id="nickin" maxlength="10" value="${esc(S.me.user.nick)}"><div style="height:14px"></div><a class="btn p" data-a="setnick">변경하기</a>`); },
-  async setnick() { const d = await api('/api/profile', { nickname: $('#nickin').value.trim() }); if (d.ok) { closeSheet(); toast('닉네임을 변경했습니다.'); } else toast(d.msg || '실패했습니다.', true); },
-  async install() { if (S.install) { S.install.prompt(); S.install = null; } else toast('브라우저 메뉴에서 "홈 화면에 추가"를 눌러 주세요.'); },
+  async setnick() { const d = await api('/api/profile', { nickname: $('#nickin').value.trim() }); if (d.ok) closeSheet(); else toast(d.msg || '실패했습니다.'); },
+  async install() { if (S.install) { S.install.prompt(); S.install = null; } else openSheet('<h3>홈 화면에 추가</h3><p>브라우저 메뉴에서 "홈 화면에 추가"를 눌러 주세요.</p>'); },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
@@ -1167,11 +1175,6 @@ function tickClock() {
   const n = now(), real = Date.now() / 1000;
   document.querySelectorAll('[data-cd]').forEach(e => { const v = +e.dataset.cd - n; e.textContent = v > 0 ? dur(v) : '곧 시작'; });
   document.querySelectorAll('[data-end]').forEach(e => { e.textContent = dur(+e.dataset.end - real); });
-  if (S.lobby && S.me && !POP) for (const t of S.lobby.tours) {
-    if (t.state !== 'reg' || t.type !== 'mtt' || S.noted[t.id] || !S.favs.includes(t.tpl)) continue;
-    const v = t.start - n;
-    if (v > 0 && v < 300) { S.noted[t.id] = 1; if (!S.me.tours.some(x => x.id === t.id)) toast(`관심 대회 ${t.name} · ${Math.ceil(v / 60)}분 뒤 시작`); }
-  }
   const T = S.tables[S.tid], sec = $('#t-sec');
   if (sec && T && T.st.act === T.st.me && T.st.me >= 0) sec.textContent = Math.ceil(Math.max(0, T.st.left - (performance.now() - T.at) / 1000)) + '초';
 }
@@ -1188,7 +1191,7 @@ async function boot() {
     const [payload, sig] = jl.split('.');
     const d = await api('/api/link/jackland', { payload, sig });
     history.replaceState(null, '', location.pathname + location.hash);
-    if (d.ok) { S.token = d.token; localStorage.setItem('jp_token', d.token); } else toast(d.msg || '연동에 실패했습니다.', true);
+    if (d.ok) { S.token = d.token; localStorage.setItem('jp_token', d.token); } else toast(d.msg || '연동에 실패했습니다.');
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
   if (S.token) connect();
