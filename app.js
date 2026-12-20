@@ -8,6 +8,7 @@ const S = {
   raise: null, foldArm: 0, tourTab: 'info', tourFilter: localStorage.getItem('jp_tf') || 'all', cashK: 'nlh-8',
   favs: jget('jp_fav', []), wins: {}, rp: 0,
   hist: null, stats: null, rank: null, hand: null, authMode: 'login', skew: 0, replaced: false, actKey: '',
+  legal: jget('jp_legal', null), gated: false, needOpen: false,
 };
 // 같은 브라우저에서 연 창들은 같은 기기로 본다(테이블을 새 창으로 띄워도 서로 끊지 않게)
 const DEV = localStorage.getItem('jp_dev') || (() => { const v = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('jp_dev', v); return v; })();
@@ -85,7 +86,8 @@ function onMsg(m) {
   const r = cur();
   switch (m.t) {
     case 'auth': if (!m.ok) logout(true); break;
-    case 'me': S.me = m; if (r.name === 'table') tableRender(); else render(); break;
+    case 'me': S.me = m; if (m.need) needSheet(); else if (S.needOpen) closeSheet();
+      if (r.name === 'table') tableRender(); else render(); break;
     case 'lobby':
       S.lobby = m; S.skew = m.now - Date.now() / 1000;
       if (['lobby', 'tours', 'cash'].includes(r.name) && !sheetOpen()) render();
@@ -180,6 +182,8 @@ function go(path, replace) { if (replace) location.replace('#/' + path); else lo
 window.addEventListener('hashchange', onRoute);
 function onRoute() {
   const r = cur();
+  if (r.name !== 'doc') showGate();              // 약관 문서만 보러 온 창에는 시작 안내를 띄우지 않는다(게임 화면으로 넘어갈 때 띄운다)
+  if (S.needOpen && S.token) { render(); return; }   // 성인 확인 창은 화면을 옮겨도 닫지 않는다
   closeSheet();
   if (S.tid && (r.name !== 'table' || r.arg !== S.tid)) { const T = S.tables[S.tid]; if (T && T.st.me < 0) { send({ t: 'close', table: S.tid }); delete S.tables[S.tid]; } S.tid = null; }
   if (r.name === 'table') { S.tid = r.arg; S.raise = null; S.actKey = ''; send({ t: 'open', table: r.arg }); }
@@ -202,8 +206,9 @@ function render() {
   document.body.classList.toggle('pop', POP);
   const tb = $('#table');
   if (!authed && r.name === 's') { tb.hidden = true; $('#main').innerHTML = `<div class="page">${handHtml()}</div>`; return; }   // 공유된 핸드는 로그인 없이 본다
+  if (!authed && r.name === 'doc') { tb.hidden = true; $('#main').innerHTML = `<div class="page">${docHtml(r.arg)}</div>`; return; }
   if (!authed) { tb.hidden = true; $('#main').innerHTML = authHtml(); return; }
-  const base = { tour: 'tours', hand: 'history', s: 'history' }[r.name] || r.name;
+  const base = { tour: 'tours', hand: 'history', s: 'history', doc: 'my' }[r.name] || r.name;
   $('#tabs').innerHTML = NAV.map(n => `<a class="${n[0] === base ? 'on' : ''}" href="#/${n[0]}">${ic(n[2])}${n[1]}</a>`).join('');
   const w = S.me ? S.me.wallet : {};
   $('#side').innerHTML = `<div class="brand lg"><img src="img/logo.svg" alt="JACKPUB"><small>ONLINE</small></div>` + NAV.map(n => `<a class="nv ${n[0] === base ? 'on' : ''}" href="#/${n[0]}">${ic(n[2])}${n[1]}</a>`).join('') +
@@ -211,9 +216,98 @@ function render() {
     <a class="nv tl" data-a="tile">${ic('list')}테이블 창 정렬</a><div class="who">${av(S.me.user.nick, S.me.user.av)}<span>${esc(S.me.user.nick)}</span></div>` : '');
   if (r.name === 'table') { tb.hidden = false; tableRender(); return; }
   tb.hidden = true; tb.innerHTML = ''; tb.dataset.id = '';
-  const f = { lobby: lobbyHtml, tours: toursHtml, tour: tourHtml, cash: cashHtml, history: historyHtml, hand: handHtml, s: handHtml, my: myHtml }[r.name] || lobbyHtml;
-  $('#main').innerHTML = `<div class="page">${S.me && S.lobby ? f(r.arg) : '<div class="empty">불러오는 중…</div>'}</div>`;
+  const f = { lobby: lobbyHtml, tours: toursHtml, tour: tourHtml, cash: cashHtml, history: historyHtml, hand: handHtml, s: handHtml, my: myHtml, doc: docHtml }[r.name] || lobbyHtml;
+  $('#main').innerHTML = `<div class="page">${(S.me && S.lobby) || r.name === 'doc' ? f(r.arg) : '<div class="empty">불러오는 중…</div>'}</div>`;
   tickClock();
+}
+
+/* ---------- 법정 표시(등급 · 청소년 이용불가 · 과몰입 주의) ----------
+   게임산업법 시행령 별표 3: 초기화면에 이용등급(우측 상단)과 부연설명(화면 1/4 이상), 게임물내용정보를 3초 이상,
+   이용 1시간마다 3초 이상 표시. 제8조의3: "과도한 게임이용은 …" 주의문구를 1시간마다 3초 이상, 이용시간 경과 표시.
+   등급분류번호(S.legal.grade_no)를 받기 전에는 공식 등급 표시 대신 성인 전용 안내만 보여 준다. */
+const LG = () => S.legal || {};
+const rated = () => !!LG().grade_no;
+const gradeBadge = () => rated() ? '<span class="gr r"><b>18</b><i>청소년이용불가</i></span>' : '<span class="gr"><b>19</b><i>성인 전용</i></span>';
+const contentTags = () => rated() ? (LG().content || '사행성').split(/[,\s]+/).filter(Boolean).map(x => `<span class="ctag">${esc(x)}</span>`).join('') : '';
+const NOUSE = '과도한 게임이용은 정상적인 일상생활에 지장을 줄 수 있습니다.';
+function bizLine(sep = ' · ') {
+  const L = LG(), it = (k, label) => L[k] ? `${label} ${esc(L[k])}` : '';
+  return [it('title', '제명'), it('company', '상호'), it('ceo', '대표'), it('biz_no', '사업자등록번호'), it('mail_order_no', '통신판매업'), it('addr', '주소'),
+    it('tel', '전화'), it('email', '이메일'), it('grade_no', '등급분류번호'), it('made', '제작연월일'), it('reg_no', '게임제작업 등록번호')].filter(Boolean).join(sep);
+}
+function gateHtml() {
+  return `<div class="gtop">${gradeBadge()}</div>
+    <div class="gbox"><b>청소년 이용불가</b><p>이 게임물은 ${rated() ? '청소년이용불가 게임물로' : '성인용 게임으로'}<br>19세 미만의 청소년은 이용할 수 없습니다.</p>${contentTags() ? `<div class="gct">${contentTags()}</div>` : ''}</div>
+    <ul><li>게임머니(잭칩·이용권)는 게임 안에서만 쓰는 가상 재화이며, 환전하거나 현금·경품으로 바꿀 수 없습니다.</li>
+    <li>게임머니나 계정을 사고파는 행위는 법으로 금지되어 있습니다.</li><li>${NOUSE}</li></ul>
+    <div class="gbiz">${bizLine()}</div><i class="gbar"></i>`;
+}
+// 앱을 열 때마다 3초 이상 보여 준다. 메인 창에서 이미 본 뒤 띄운 테이블 새 창(세션 저장소를 물려받는다)은 생략한다.
+function showGate() {
+  if (S.gated) return; S.gated = true;
+  if (POP && sessionStorage.getItem('jp_gate')) return;
+  sessionStorage.setItem('jp_gate', '1');
+  const g = $('#gate'); g.innerHTML = gateHtml(); g.hidden = false; S.gateOn = true;
+  // 서버의 등급·사업자 정보를 받은 뒤(늦어도 2.5초 뒤)부터 3초를 센다. 더 늦게 와서 내용이 바뀌면 그때부터 다시 3초를 센다(이미 닫혔으면 다시 띄운다).
+  Promise.race([S.legalP || Promise.resolve(), new Promise(r => setTimeout(r, 2500))]).then(gateArm);
+}
+function gateArm() {
+  const g = $('#gate'); g.hidden = false;
+  g.classList.remove('out'); g.innerHTML = gateHtml(); clearTimeout(gateArm.t); clearTimeout(gateArm.t2);
+  gateArm.t = setTimeout(() => { g.classList.add('out'); gateArm.t2 = setTimeout(() => { g.hidden = true; g.classList.remove('out'); g.innerHTML = ''; }, 350); }, 3300);
+}
+// 이용 시간은 로그인한 뒤(이미 로그인돼 있으면 이 탭을 연 뒤)부터 센다. 새로고침해도, 여기서 띄운 새 창에서도 이어진다.
+const useT0 = () => { let v = +sessionStorage.getItem('jp_t0'); if (!v) { v = Date.now(); sessionStorage.setItem('jp_t0', v); sessionStorage.setItem('jp_hr', 0); } return v; };
+const useReset = () => { sessionStorage.removeItem('jp_t0'); sessionStorage.removeItem('jp_hr'); };
+const useHours = () => Math.floor((Date.now() - useT0()) / 3600000);
+function hourNotice(h) {
+  const el = $('#hr');
+  el.innerHTML = `${gradeBadge()}<div><b>게임 이용 ${h}시간 경과</b><p>${NOUSE}</p>${rated() ? `<small>청소년이용불가 ${contentTags()}</small>` : '<small>청소년 이용불가 · 게임머니는 환전할 수 없습니다</small>'}</div>`;
+  el.hidden = false; clearTimeout(hourNotice.t); hourNotice.t = setTimeout(() => { el.hidden = true; }, 3600);
+}
+// 화면이 가려져 있을 때는 알림을 쓰지 않고, 돌아왔을 때 보여 준다
+function hourTick() { if (!S.token || document.hidden) return; const h = useHours(); if (h > (+sessionStorage.getItem('jp_hr') || 0)) { sessionStorage.setItem('jp_hr', h); hourNotice(h); } }
+async function loadLegal() {
+  const d = await api('/api/legal'); if (!d.ok) return;
+  const was = gateHtml();
+  S.legal = Object.assign({}, d.legal, { invite: d.invite, ver: d.ver }); localStorage.setItem('jp_legal', JSON.stringify(S.legal));
+  if (S.gateOn && gateArm.t && was !== gateHtml()) gateArm();        // 안내를 이미 세는 중이거나 닫은 뒤인데 표시 내용이 바뀌었다
+  if (!S.token || cur().name === 'doc') { const a = document.activeElement; if (!(a && a.closest && a.closest('#authf'))) render(); }
+}
+function docHtml(k) {
+  const D = window.JP_DOCS, name = D.names[k] ? k : 'info', L = LG();
+  let body;
+  if (name === 'info') {
+    const kv = (a, b) => b ? `<div class="kv"><span>${a}</span><b>${b}</b></div>` : '';
+    const mins = S.token ? Math.floor((Date.now() - useT0()) / 60000) : -1;
+    body = `<div class="ginfo">${gradeBadge()}<div><b>${rated() ? '청소년이용불가' : '청소년 이용불가 (성인 전용)'}</b><p>19세 미만의 청소년은 이용할 수 없습니다.</p>${contentTags()}</div></div>
+      <div class="panel" style="margin-top:14px">${kv('게임 이름', esc(L.title || 'JACKPUB ONLINE'))}${kv('등급분류번호', esc(L.grade_no))}${kv('등급분류일', esc(L.grade_date))}${kv('제작연월일', esc(L.made))}
+        ${kv('상호', esc(L.company))}${kv('대표', esc(L.ceo))}${kv('사업자등록번호', esc(L.biz_no))}${kv('게임제작업 등록번호', esc(L.reg_no))}${kv('통신판매업 신고번호', esc(L.mail_order_no))}
+        ${kv('주소', esc(L.addr))}${kv('전화', esc(L.tel))}${kv('이메일', esc(L.email))}
+        ${mins >= 0 ? kv('이번 접속 이용 시간', (mins >= 60 ? Math.floor(mins / 60) + '시간 ' : '') + (mins % 60) + '분') : ''}</div>
+      <p class="fine" style="text-align:left;margin-top:12px">게임머니(잭칩·이용권)는 환전하거나 현금·경품으로 바꿀 수 없는 가상 재화입니다. ${NOUSE}</p>
+      <div class="menu my"><a href="#/doc/terms"><span>이용약관</span><small>›</small></a><a href="#/doc/privacy"><span><b>개인정보 처리방침</b></span><small>›</small></a><a href="#/doc/policy"><span>운영정책</span><small>›</small></a>
+        ${S.token ? '<a class="warn" data-a="withdrawask"><span>회원 탈퇴</span></a>' : ''}</div>`;
+  } else body = `<div class="doc">${D[name](L)}</div>`;
+  return `<div class="top"><a data-a="docback">${ic('back')}</a><div class="sub">${D.names[name]}</div><span style="width:22px"></span></div>${body}`;
+}
+// 가입할 때와, 예전에 가입한 회원이 처음 들어올 때 받는 성인 확인·약관 동의 입력란
+function agreeHtml() {
+  const ck = (n, label, doc) => `<div class="ck"><label><input type="checkbox" name="${n}"><span>[필수] ${label}</span></label>${doc ? `<a href="#/doc/${doc}" target="_blank" rel="noopener">보기</a>` : ''}</div>`;
+  return `<input class="in" name="birth_year" inputmode="numeric" maxlength="4" placeholder="출생 연도 4자리 (예: 1990)" autocomplete="bday-year">
+    ${ck('ag1', '이용약관 동의', 'terms')}${ck('ag2', '개인정보 수집·이용 동의', 'privacy')}${ck('ag3', '19세 이상이며 청소년 이용불가 게임임을 확인했습니다')}`;
+}
+function agreeRead(f) {
+  const y = f.birth_year.value.trim();
+  if (!/^\d{4}$/.test(y)) return { msg: '출생 연도를 숫자 4자리로 입력해 주세요.' };
+  if (!(f.ag1.checked && f.ag2.checked && f.ag3.checked)) return { msg: '필수 항목에 모두 동의해 주세요.' };
+  return { birth_year: +y, agree: true, ver: window.JP_DOCS.ver };
+}
+function needSheet() {
+  if (S.needOpen || cur().name === 'doc') return; S.needOpen = true;
+  openSheet(`<h3>성인 확인 · 약관 동의</h3><p>이 게임은 청소년이 이용할 수 없습니다. 계속하려면 출생 연도를 입력하고 약관에 동의해 주세요.</p>
+    <form id="needf" class="agf" onsubmit="return false">${agreeHtml()}<div class="msg" id="needmsg"></div>
+    <a class="btn p" data-a="adultok">확인하고 계속하기</a><div style="height:8px"></div><a class="btn d" data-a="logout">로그아웃</a><a class="alt2" data-a="withdrawask">동의하지 않고 탈퇴하기</a></form>`, true);
 }
 
 /* ---------- 로그인 ---------- */
@@ -224,25 +318,31 @@ function authHtml() {
     <h2>${reg ? 'Join' : 'Login'}<i>.</i></h2>
     <input class="in" name="login_id" placeholder="ID" autocomplete="username" autocapitalize="off" maxlength="20">
     <input class="in" name="password" type="password" placeholder="비밀번호" autocomplete="${reg ? 'new-password' : 'current-password'}">
-    ${reg ? '<input class="in" name="nickname" placeholder="닉네임 (2~10자)" maxlength="10">' : ''}
+    ${reg ? '<input class="in" name="nickname" placeholder="닉네임 (2~10자)" maxlength="10">' + (LG().invite ? '<input class="in" name="invite" placeholder="초대 코드" autocapitalize="off">' : '') + agreeHtml() : ''}
     <div class="msg" id="authmsg"></div>
     <button class="btn p" data-a="auth">${reg ? '가입하고 시작하기' : '로그인'}</button>
     <a class="btn s" style="margin-top:10px;font-size:14.5px;color:var(--mut);border-style:dashed" data-a="jl">잭랜드 계정으로 계속하기 <span class="tag n" style="margin-left:8px">연동 예정</span></a>
     <div class="alt" data-a="authmode">${reg ? '이미 계정이 있으신가요? 로그인' : '계정이 없으신가요? 가입하기'}</div>
-    <div class="hint">게임 안의 잭칩과 이용권은 모두 가상 재화입니다. 브라우저 메뉴의 "홈 화면에 추가"를 누르면 앱처럼 실행됩니다.</div>
+    <div class="lfoot"><div class="lg1">${gradeBadge()}<p><b>청소년 이용불가</b> · 19세 미만의 청소년은 이용할 수 없습니다.<br>게임머니(잭칩·이용권)는 환전하거나 현금·경품으로 바꿀 수 없는 가상 재화입니다.</p></div>
+      <div class="ll"><a href="#/doc/terms">이용약관</a><a href="#/doc/privacy"><b>개인정보 처리방침</b></a><a href="#/doc/policy">운영정책</a><a href="#/doc/info">게임 정보</a></div>
+      <small>${bizLine()}</small></div>
   </form></div>`;
 }
 async function doAuth() {
   const f = $('#authf'); if (!f) return;
   const body = { login_id: f.login_id.value.trim(), password: f.password.value, nickname: f.nickname ? f.nickname.value.trim() : undefined };
+  if (S.authMode === 'reg') {
+    const a = agreeRead(f); if (a.msg) { $('#authmsg').textContent = a.msg; return; }
+    Object.assign(body, a, { invite: f.invite ? f.invite.value.trim() : undefined });
+  }
   const d = await api(S.authMode === 'reg' ? '/api/register' : '/api/login', body);
   if (!d.ok) { $('#authmsg').textContent = d.msg || '실패했습니다.'; return; }
   setToken(d.token);
 }
-function setToken(t) { S.token = t; S.replaced = false; localStorage.setItem('jp_token', t); connect(); if (cur().name === 'login') go('lobby'); render(); }
+function setToken(t) { S.token = t; S.replaced = false; localStorage.setItem('jp_token', t); useReset(); useT0(); connect(); if (cur().name === 'login') go('lobby'); render(); }
 function logout(silent) {
   if (S.token && !silent) api('/api/logout', {});
-  S.token = ''; S.me = null; S.tables = {}; S.tid = null; localStorage.removeItem('jp_token');
+  S.token = ''; S.me = null; S.tables = {}; S.tid = null; S.needOpen = false; localStorage.removeItem('jp_token'); useReset();
   if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; }
   $('#net').hidden = true; closeSheet(); go('lobby'); render();
 }
@@ -430,7 +530,7 @@ function rebuySheet(tid, min, max, bust) {
 }
 function shopSheet() {
   const w = S.me.wallet;
-  openSheet(`<h3>충전</h3><p>잭칩과 이용권은 게임 안에서만 쓰는 가상 재화입니다.</p>
+  openSheet(`<h3>충전</h3><p>잭칩과 이용권은 게임 안에서만 쓰는 가상 재화이며, 환전하거나 현금·경품으로 바꿀 수 없습니다.</p>
     <div class="panel" style="margin-top:14px"><div class="kv" style="border:0;padding:0"><span>보유 잭칩</span><b class="num"><span class="coin"></span>${fmt(w.chip)}</b></div></div>
     <div style="height:12px"></div>
     <a class="btn p" data-a="bonus" ${S.me.bonus ? '' : 'disabled'}>${S.me.bonus ? '오늘의 출석 보상 받기' : '오늘의 출석 보상은 이미 받았습니다'}</a>
@@ -580,8 +680,9 @@ function myHtml() {
       ${row('gameset', '게임 설정')}
       ${row('profile', '프로필', esc(u.nick) + ' ›')}
       ${row('install', '홈 화면에 추가')}
+      <a href="#/doc/info"><span>게임 정보 · 약관</span><small>›</small></a>
       <a class="warn" data-a="logout"><span>로그아웃</span></a></div>
-    <p class="fine">JACKPUB ONLINE · 게임 내 재화는 모두 가상 재화입니다.</p></div>
+    <p class="fine">JACKPUB ONLINE · 청소년 이용불가 · 게임머니는 환전할 수 없는 가상 재화입니다.</p></div>
   <div class="only-d"><div class="sec"><h3>온라인 랭킹</h3><span>토너먼트 RP</span></div>${rankHtml()}</div></div>`;
 }
 
@@ -589,7 +690,10 @@ function myHtml() {
 let sheetModal = false;
 const sheetOpen = () => !$('#sheet').hidden;
 function openSheet(html, modal) { const keep = S.tlobby && html.includes('data-a="tourpage"'); S.tlobby = keep; sheetModal = !!modal; $('#sheet').innerHTML = html; $('#sheet').hidden = false; $('#dim').hidden = false; }
-function closeSheet() { S.tlobby = false; $('#sheet').hidden = true; $('#dim').hidden = true; $('#sheet').innerHTML = ''; sheetModal = false; if (NQ.length) setTimeout(() => { if (!sheetOpen()) nextNotice(); }, 300); }
+function closeSheet() {
+  S.tlobby = false; S.needOpen = false; $('#sheet').hidden = true; $('#dim').hidden = true; $('#sheet').innerHTML = ''; sheetModal = false;
+  if (S.token && S.me && S.me.need) { setTimeout(() => { if (!sheetOpen() && S.token && S.me && S.me.need) needSheet(); }, 0); return; }   // 확인 전에는 다른 창을 닫으면 확인 창으로 돌아온다
+  if (NQ.length) setTimeout(() => { if (!sheetOpen()) nextNotice(); }, 300); }
 // 서버 안내(대회 취소 등)는 열려 있는 창을 덮지 않고, 그 창이 닫힌 뒤에 차례로 보여 준다
 const NQ = [];
 function nextNotice() { const m = NQ.shift(); if (m) openSheet(`<h3>${esc(m.title)}</h3><p>${esc(m.msg)}</p><div style="height:16px"></div><a class="btn d" data-a="sclose">확인</a>`); }
@@ -994,6 +1098,25 @@ const ACT = {
   authmode() { S.authMode = S.authMode === 'reg' ? 'login' : 'reg'; render(); },
   jl() { toast('잭랜드 계정 연동은 준비 중입니다. 연결되면 이 버튼으로 바로 로그인됩니다.'); },
   logout() { logout(); },
+  docback() { if (history.length > 1) history.back(); else go('lobby'); },
+  async adultok() {
+    const f = $('#needf'); if (!f) return;
+    const a = agreeRead(f); if (a.msg) { $('#needmsg').textContent = a.msg; return; }
+    const d = await api('/api/adult', a);
+    if (!d.ok) { $('#needmsg').textContent = d.msg || '실패했습니다.'; return; }
+    if (S.me) S.me.need = false; closeSheet(); if (!ws || ws.readyState > 1) connect(); onRoute();
+  },
+  withdrawask() {
+    S.needOpen = false;
+    openSheet(`<h3>회원 탈퇴</h3><p>탈퇴하면 계정 정보는 바로 삭제되고, 보유한 잭칩·이용권과 기록은 복구할 수 없습니다.</p>
+      <input class="in" id="wdpw" type="password" placeholder="비밀번호" autocomplete="current-password" style="margin-top:14px"><div class="msg" id="wdmsg" style="color:#ff8080;font-size:13px;min-height:18px;margin-top:8px"></div>
+      <div class="qrow"><a class="btn d" data-a="sclose">취소</a><a class="btn p" data-a="withdraw">탈퇴하기</a></div>`);
+  },
+  async withdraw() {
+    const d = await api('/api/withdraw', { password: $('#wdpw') ? $('#wdpw').value : '' });
+    if (!d.ok) { if ($('#wdmsg')) $('#wdmsg').textContent = d.msg || '실패했습니다.'; return; }
+    logout(true);
+  },
   reconnect() { S.replaced = false; closeSheet(); connect(); },
   shop: shopSheet,
   async bonus() { const d = await api('/api/bonus', {}); if (!d.ok) toast(d.msg || '실패했습니다.'); missionSheet(); },
@@ -1179,9 +1302,10 @@ function tickClock() {
   if (sec && T && T.st.act === T.st.me && T.st.me >= 0) sec.textContent = Math.ceil(Math.max(0, T.st.left - (performance.now() - T.at) / 1000)) + '초';
 }
 setInterval(tickClock, 500);
+setInterval(hourTick, 20000);
 let rz = 0;
 window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (cur().name === 'table') { S.actKey = ''; tableRender(); } }, 80); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && (!ws || ws.readyState > 1)) connect(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token && (!ws || ws.readyState > 1)) connect(); hourTick(); });
 
 /* ---------- 시작 ---------- */
 async function boot() {
@@ -1191,10 +1315,11 @@ async function boot() {
     const [payload, sig] = jl.split('.');
     const d = await api('/api/link/jackland', { payload, sig });
     history.replaceState(null, '', location.pathname + location.hash);
-    if (d.ok) { S.token = d.token; localStorage.setItem('jp_token', d.token); } else toast(d.msg || '연동에 실패했습니다.');
+    if (d.ok) { S.token = d.token; localStorage.setItem('jp_token', d.token); useReset(); } else toast(d.msg || '연동에 실패했습니다.');
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (S.token) connect();
+  S.legalP = loadLegal();
+  if (S.token) { useT0(); connect(); }
   onRoute();
 }
 boot();

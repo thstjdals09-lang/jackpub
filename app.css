@@ -525,3 +525,39 @@ body[data-felt=gray] .rail i:nth-child(1){background-image:url(img/tbl-p1-gray.w
 body[data-felt=gray] .rail i:nth-child(2){background-image:url(img/tbl-p2-gray.webp)}body[data-felt=gray] .tbl.land .rail i:nth-child(2){background-image:url(img/tbl-l2-gray.webp)}
 body[data-felt=gray] .rail i:nth-child(3){background-image:url(img/tbl-p3-gray.webp)}body[data-felt=gray] .tbl.land .rail i:nth-child(3){background-image:url(img/tbl-l3-gray.webp)}
 @media (hover:hover) and (pointer:fine) and (min-width:900px){.vsl{right:auto;left:calc(50% + 292px)}.kpad{left:0;right:0}}
+
+/* ---------- 법정 표시: 시작 안내 · 1시간 알림 · 약관 ---------- */
+.gr{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;width:58px;height:66px;border-radius:9px;border:2px solid #e5484d;color:#ff6b6f;background:#1a0b0c;flex:none;line-height:1}
+.gr b{font-size:26px;font-weight:900;letter-spacing:-.02em}.gr i{font-style:normal;font-size:9px;font-weight:800;white-space:nowrap}
+.gr.r{background:#c1121f;border-color:#c1121f;color:#fff}
+.ctag{display:inline-block;border:1px solid #6b6b76;border-radius:6px;padding:2px 7px;font-size:11.5px;font-weight:700;color:#d6d6dc;margin:0 2px}
+#gate{position:fixed;inset:0;z-index:90;background:#0d0d0f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:calc(20px + var(--sat)) 22px calc(26px + var(--sab));text-align:center;transition:opacity .3s}
+#gate[hidden]{display:none}#gate.out{opacity:0}
+#gate .gtop{position:absolute;top:calc(16px + var(--sat));right:16px}
+#gate .gbox{width:88vw;min-height:32vh;border:2px solid #e5484d;border-radius:18px;background:#160b0c;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px}
+#gate .gbox b{font-size:clamp(24px,6.4vw,34px);font-weight:900;color:#ff6b6f}
+#gate .gbox p{font-size:clamp(15px,4.1vw,19px);font-weight:700;line-height:1.5}
+#gate ul{list-style:none;max-width:560px;display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--mut);line-height:1.5}
+#gate .gbiz{font-size:11px;color:#6c6c76;max-width:620px;line-height:1.6}
+#gate .gbar{position:absolute;left:0;bottom:0;height:3px;background:var(--or);animation:gbar 3.3s linear forwards}
+@keyframes gbar{from{width:0}to{width:100%}}
+@media (max-height:520px){#gate{justify-content:flex-start;padding-top:calc(90px + var(--sat));gap:10px}#gate ul{gap:3px;font-size:12px}}
+#hr{position:fixed;left:14px;right:14px;margin:0 auto;top:calc(15% + var(--sat));z-index:70;display:flex;align-items:center;gap:12px;width:fit-content;max-width:520px;background:#111114f5;border:1px solid var(--line);border-radius:16px;padding:12px 16px;pointer-events:none;box-shadow:0 10px 36px #000a;animation:tin .25s ease-out}
+#hr[hidden]{display:none}
+#hr .gr{width:46px;height:52px}#hr .gr b{font-size:20px}#hr .gr i{font-size:7.5px}
+#hr b{font-size:14.5px}#hr p{font-size:12.5px;color:#e6e6ea;margin-top:3px;line-height:1.45}#hr small{display:block;font-size:11px;color:var(--mut);margin-top:4px}
+.ck{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:13px}
+.ck label{display:flex;align-items:center;gap:9px;cursor:pointer;min-width:0}.ck input{width:19px;height:19px;accent-color:var(--or);flex:none}
+.ck a{color:var(--or2);font-weight:600;flex:none;font-size:12.5px}
+.agf .in{margin-top:14px}.agf .msg{color:#ff8080;font-size:13px;min-height:18px;margin:10px 0}
+.lfoot{margin-top:18px;font-size:11.5px;color:var(--mut);line-height:1.55}
+.lfoot .lg1{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:12px;padding:11px 12px}
+.lfoot .lg1 .gr{width:44px;height:50px}.lfoot .lg1 .gr b{font-size:19px}.lfoot .lg1 .gr i{font-size:7px}
+.lfoot .lg1 b{color:#ff8a8d}
+.lfoot .ll{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;margin-top:12px}.lfoot .ll a{color:#b9b9c2}.lfoot .ll b{color:#fff}
+.lfoot small{display:block;text-align:center;margin-top:8px;font-size:10.5px;color:#5f5f69}
+.ginfo{display:flex;gap:14px;align-items:center;margin-top:6px}.ginfo b{font-size:17px}.ginfo p{font-size:13px;color:var(--mut);margin:3px 0 6px}
+.doc{max-width:760px;font-size:13.5px;line-height:1.7;color:#d9d9df;padding-bottom:20px}
+.doc h3{font-size:15px;font-weight:800;color:#fff;margin:22px 0 6px}.doc p{margin-top:6px}.doc ol{margin:6px 0 0 20px}.doc li{margin-top:4px}
+.doc .eff{color:var(--mut);font-size:12.5px}
+.agf .alt2{display:block;text-align:center;font-size:12.5px;color:var(--mut);margin-top:14px;text-decoration:underline}
