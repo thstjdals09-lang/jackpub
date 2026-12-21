@@ -364,7 +364,7 @@ function logout(silent) {
 function tourTag(t) {
   if (t.state === 'reg') return '<span class="tag b">등록 중</span>';
   if (t.state === 'running') return t.late ? '<span class="tag o">레이트 레지</span>' : '<span class="tag g">진행 중</span>';
-  return `<span class="tag n">${t.state === 'cancelled' ? '취소' : '종료'}</span>`;
+  return `<span class="tag n">${t.state === 'cancelled' || t.state === 'cancelling' ? '취소' : '종료'}</span>`;
 }
 function tourRow(t) {
   // 한 줄에 시작 시각 · 이름 · 바이인/보장/인원 · 남은 시간과 원탭 등록 버튼
@@ -658,6 +658,8 @@ function handHtml() {
   body += `<h4>결과</h4>` + h.winners.map(w => `<div>${w.run ? w.run + '차 · ' : ''}${w.seats.map(s => esc(nm[s])).join(', ')} <i>${w.hand ? esc(w.hand) + '(으)로' : ''} 팟</i> <b class="num">${fmt(w.amt)}</b> <i>획득</i></div>`).join('') + (h.rake ? `<div><i>레이크 ${fmt(h.rake)}</i></div>` : '') + '</div>';
   if (h.seed) body += `<div class="panel vf" style="margin-top:14px"><b>셔플 검증</b><p>해시 <span>${h.commit}</span></p><p>시드 <span>${h.seed}</span></p>
     <small>핸드를 시작할 때 해시를 먼저 정해 두고, 끝난 뒤 시드를 공개합니다. 시드의 SHA-256 값이 해시와 같으면 카드 순서가 중간에 바뀌지 않았다는 뜻입니다. (파이썬 random.Random(시드).shuffle(정렬된 덱) 으로 같은 순서를 다시 만들 수 있습니다.)</small></div>`;
+  else if (h.commit) body += `<div class="panel vf" style="margin-top:14px"><b>셔플 검증</b><p>해시 <span>${h.commit}</span></p>
+    <small>핸드를 시작할 때 카드 순서의 해시를 먼저 정해 둡니다. 시드를 알면 폴드한 사람의 패까지 알 수 있어서, 모든 패가 공개된 핸드에서만 시드를 함께 보여 드립니다. 이 핸드에 이의가 있으면 운영자에게 확인을 요청할 수 있습니다.</small></div>`;
   if (shared && !S.token) body += '<div style="height:16px"></div><a class="btn p" href="#/lobby">JACKPUB ONLINE 시작하기</a>';
   return top + body;
 }
@@ -1348,8 +1350,7 @@ const ACT = {
   ranksheet() { openSheet(`<h3>온라인 랭킹</h3><p>토너먼트 순위에 따라 받는 RP 순서입니다.</p><div style="height:6px"></div>${rankHtml()}`); },
   profile() {
     const u = S.me.user;
-    openSheet(`<h3>프로필</h3><div class="menu" style="margin-top:8px"><a data-a="nick"><span>닉네임 변경</span><small>${esc(u.nick)} ›</small></a><a data-a="avatar"><span>아바타 변경</span><small>›</small></a>
-      <a data-a="jl"><span>잭랜드 계정 연동</span><small>연동 예정</small></a></div>`);
+    openSheet(`<h3>프로필</h3><div class="menu" style="margin-top:8px"><a data-a="nick"><span>닉네임 변경</span><small>${esc(u.nick)} ›</small></a><a data-a="avatar"><span>아바타 변경</span><small>›</small></a></div>`);
   },
   avatar() { openSheet(`<h3>아바타 선택</h3><div class="avs">${AVC.map((c, i) => `<a data-a="setav" data-i="${i}">${av(S.me.user.nick, i, i === S.me.user.av ? 'on' : '')}</a>`).join('')}</div>`); },
   async setav(d) { await api('/api/profile', { avatar: +d.i }); closeSheet(); },
