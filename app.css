@@ -339,7 +339,7 @@ body.two .cd.d{color:#e0263c}body.two .cd.c{color:#16161a}
 /* 래빗 헌팅 · 허드 */
 .rbb{position:absolute;left:0;right:0;text-align:center;z-index:5;pointer-events:none}
 .rbb a{pointer-events:auto;display:inline-block;background:linear-gradient(180deg,#8f6bff,#5b3fd1);color:#fff;font-size:13.5px;font-weight:800;border-radius:999px;padding:8px 16px;box-shadow:0 4px 14px #000a,inset 0 1px 0 #ffffff40;animation:banin .2s ease-out}.rbb a:active{filter:brightness(.85)}
-.cd.rb{box-shadow:0 0 0 2px #8f6bff,0 0 14px #8f6bff80;filter:saturate(.75) brightness(.92)}.cd.rb:after{content:"🐇";position:absolute;right:3%;top:2%;font-size:calc(var(--cw)*.3);line-height:1}
+.cd.rbt{box-shadow:0 0 0 2px #8f6bff,0 0 14px #8f6bff80;filter:saturate(.75) brightness(.92)}
 .seat [data-a=hud]{cursor:pointer}
 .hudh{display:flex;align-items:center;gap:13px}.hudh .av{width:56px;height:56px;border:2px solid var(--gold)}.hudh>div:not(.av){flex:1;min-width:0}.hudh b{font-size:19px;font-weight:800;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hudh small{font-size:12.5px;color:var(--mut)}
 .hudh .hn2{font-size:22px;font-weight:900;text-align:right;line-height:1.1}.hudh .hn2 small{display:block;font-size:11px;font-weight:600}

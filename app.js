@@ -898,7 +898,7 @@ function tableRender() {
   if (mine && mine.cards && !T.dealtAt) T.dealtAt = tnow;
   const holeNew = !!T.dealtAt && tnow - T.dealtAt < 700;
   const items = [], put = (k, c, s, h) => items.push({ k, c, s, h });
-  const rbc = i => i >= st.board.length ? 'rb ' : '';
+  const rbc = i => i >= st.board.length ? 'rbt ' : '';      // 래빗 헌팅 카드. 'rb'는 대회 등록 버튼 클래스라 쓰면 안 된다
   const cw = g.sw * 0.55, two = !!st.board2, by = two ? 35 : 42;      // 두 번 깔면 보드를 조금 올리고 아래에 한 줄 더
   // 세로 화면에서 보드 높이에 옆자리가 있는 배치(6인 제외)는 보드 5장이 옆자리와 닿지 않게 살짝 줄인다
   const bk = !g.land && st.n !== 6 && st.n !== 2 ? Math.min(1, (g.W - 2 * (g.sw + 6)) / (cw * 5.5 + 20)) : 1, bsc = bk < 1 ? `transform:translateY(-50%) scale(${bk.toFixed(3)});` : '';
@@ -906,18 +906,25 @@ function tableRender() {
   else if (!st.street) {
     const t = st.tour;
     put('wait', 'wait', '', t && t.brk != null ? `휴식 중 <b class="num" data-end="${Math.round(wall + t.brk)}">${dur(t.brk - gone)}</b>` + (t.addon ? `<br><a class="adb" data-a="addon" data-id="${t.id}">애드온 받기 · 칩 +${fmt(t.addon.chips)} (${buyinHtml(t.addon.buyin)})</a>` : '')
-      : st.seats.filter(Boolean).length < 2 ? '상대를 기다리는 중…' : '곧 다음 핸드가 시작됩니다');
+      : (st.ready != null ? st.ready : st.seats.filter(Boolean).length) < 2 ? '상대를 기다리는 중…' : '곧 다음 핸드가 시작됩니다');
   }
   if (two) put('comm2', 'comm c2', `${bsc}top:calc(35% + ${Math.round(cw * 1.4 + 6)}px)`, st.board2.map((c, i) => card(c, i < st.board.length && c === st.board[i] ? 'dim' : 'new', `animation-delay:${i * 70}ms`)).join(''));
   const under = `top:calc(${by}% + ${Math.round(cw * (two ? 2.1 : 0.7) + (two ? 16 : 10))}px)`;
-  if (st.canrabbit) put('rbb', 'rbb', under, '<a data-a="rabbit">🐇 래빗 헌팅</a>');
+  if (st.canrabbit) put('rbb', 'rbb', st.pot > 0 ? `top:calc(${by}% + ${Math.round(cw * 0.7 + 10 + 38)}px)` : under, '<a data-a="rabbit">🐇 래빗 헌팅</a>');
   if (st.pot > 0) put('pot', 'pot', under, `<span><i class="chipi"></i>팟<b class="num">${chipsTxt(st.pot, st.bb)}</b></span>${st.rit && !two ? '<em>두 번 깔기</em>' : ''}`);
   if (st.street === 'show' && st.winners.length) {
     const line = w => { const names = w.seats.map(i => st.seats[i] ? st.seats[i].name : '').join(', ');
       const amt = st.winners.reduce((a, x) => a + (x.run === w.run && x.seats.some(s => w.seats.includes(s)) ? x.amt / x.seats.length : 0), 0);
       return `${w.run ? w.run + '차 ' : ''}${esc(names)} ${w.hand ? '· ' + esc(w.hand) : ''} <span class="num">+${fmt(amt)}</span>`; };
     const w2 = st.winners.find(x => x.run === 2);
-    put('banner', 'banner' + (w2 ? ' two' : ''), '', line(st.winners[0]) + (w2 ? '<br>' + line(w2) : ''));
+    let txt;
+    if (w2) txt = line(st.winners[0]) + '<br>' + line(w2);
+    else {
+      const ids = [...new Set(st.winners.flatMap(x => x.seats))].filter(i => st.seats[i]), h = st.winners[0].hand;
+      txt = ids.length === 1 ? `${esc(st.seats[ids[0]].name)} ${h ? '· ' + esc(h) : ''} <span class="num">+${fmt(st.seats[ids[0]].won)}</span>`
+        : ids.map(i => `${esc(st.seats[i].name)} <span class="num">+${fmt(st.seats[i].won)}</span>`).join(', ') + (h ? ' · ' + esc(h) : '');
+    }
+    put('banner', 'banner' + (w2 ? ' two' : ''), '', txt);
   }
   const timers = [];
   st.seats.forEach((s, i) => {
@@ -1080,7 +1087,7 @@ function actRender(st, left) {
         (L.check ? A('c', 'check', '체크') : A('c', 'call', L.call >= s.stack ? '올인 콜' : '콜', chipsTxt(L.call, st.bb))) +
         (L.raise ? (sel ? A('r', 'rgo', sel >= L.max ? top : rl, chipsTxt(sel, st.bb)) : A('r', 'ropen', rl, '금액 조절')) : '') + '</div>';
     }
-  } else if (s.in && !s.fold && !s.allin && st.street && st.street !== 'show' && st.game !== 'aof') {
+  } else if (s.in && !s.fold && !s.allin && st.street && st.street !== 'show' && !st.runout && st.game !== 'aof') {
     // 예약 액션: 서버에 맡겨 두면 내 차례가 왔을 때 바로 실행된다. 칩을 거는 행동(콜·벳·레이즈)은 예약할 수 없다.
     const maxBet = Math.max(...st.seats.map(x => x ? x.bet : 0)), call = Math.min(s.stack, maxBet - s.bet);
     const T = (type, label) => A('t' + (st.pre === type ? ' on' : ''), 'pre', label, '', `data-type="${type}"`);
@@ -1253,7 +1260,8 @@ const ACT = {
     const s = st.me >= 0 ? st.seats[st.me] : null;
     const sw = (k, label) => `<a data-a="set" data-k="${k}"><span>${label}</span><span class="sw ${S.set[k] ? 'on' : ''}"></span></a>`;
     openSheet(`<h3>${esc(st.tour ? st.tour.name : st.name)}</h3><div class="menu" style="margin-top:8px">
-      ${s ? `<a data-a="${s.out || s.away ? 'back' : 'sitout'}"><span>${s.out || s.away ? '게임에 복귀' : '자리비움'}</span><small>${s.out || s.away ? '' : '다음 핸드부터'}</small></a>` : ''}
+      ${s ? (st.sitnext ? '<a data-a="back"><span>자리비움 예약됨</span><small>취소</small></a>'
+        : `<a data-a="${s.out || s.away ? 'back' : 'sitout'}"><span>${s.out || s.away ? '게임에 복귀' : '자리비움'}</span><small>${s.out || s.away ? '' : '다음 핸드부터'}</small></a>`) : ''}
       ${s && st.kind === 'cash' ? '<a data-a="addchips"><span>칩 추가</span><small>›</small></a>' : ''}
       ${st.tour ? `<a data-a="tourpage" data-id="${st.tour.id}"><span>대회 정보 · 순위</span><small>›</small></a>` : ''}
       <a data-a="gameset"><span>게임 설정</span><small>카드 색 · BB · 소리 · 두 번 깔기 · 금액 버튼 ›</small></a>
